@@ -266,3 +266,28 @@ body.sidebar-open #sidebar-tab, body.typing #sidebar-tab { opacity: 0; pointer-e
 .draft-out .row { margin-bottom: 8px; }
 .compare { line-height: 1.55; max-height: 55vh; overflow: auto; } .compare h4 { margin: 10px 0 4px; } .compare ul { padding-left: 18px; }
 @media (max-width: 900px) { body.sidebar-open #page { left: 0; } #sidebar { width: 85vw; } }
+
+/* ---------- modo prosa (romance) ---------- */
+:root { --prose-font: 'Literata', 'Noto Serif', 'DejaVu Serif', Georgia, 'Times New Roman', serif; }
+body.prose-mode #editor .cm-scroller { font-family: var(--prose-font); font-size: 18px; line-height: 1.7; }
+body.prose-mode #editor .cm-content { max-width: 64ch; }
+.ln-prose { text-indent: 1.8em; hyphens: auto; }
+body.prose-mode .ln-empty { line-height: .45; }
+body.prose-mode .ln-mdh { font-family: var(--prose-font); text-align: center; font-weight: 600; font-size: 1.2em; padding: .2em 0 .8em !important; }
+.cm-card { margin: 0 0 1.6em; padding: 10px 14px; border: 1px dashed var(--faint); border-radius: 10px; font-family: var(--ui-font); font-size: 13px; line-height: 1.45; cursor: pointer; text-indent: 0; }
+.cm-card:hover { border-color: var(--muted); }
+.cm-card .card-meta { color: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: .05em; margin-bottom: 3px; }
+.cm-card .card-syn.empty { color: var(--muted); font-style: italic; }
+body.focus-mode .cm-card { display: none; }
+.outline table { font-size: 13px; }
+.outline td { vertical-align: top; padding: 4px; }
+.outline input, .outline select, .outline textarea { font-size: 13px; padding: 4px 6px; }
+.outline textarea { width: 100%; resize: vertical; min-height: 54px; }
+.outline .n { color: var(--muted); font-family: var(--script-font); padding-top: 9px; }
+#sidebar .side-h { font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 10px 4px 2px; }
+#sidebar .chars { list-style: none; margin: 0; padding: 0; }
+#sidebar .doc.char::before { content: '◦ '; }
+#sidebar .doc.outline-btn::before { content: '≡ '; }
+#sidebar .ep-status { width: 7px; height: 7px; border-radius: 50%; flex: none; align-self: center; border: 1px solid var(--muted); }
+#sidebar .ep-status.st-rascunho { background: var(--grammar); border-color: var(--grammar); }
+#sidebar .ep-status.st-revisado { background: #3f9b5a; border-color: #3f9b5a; }

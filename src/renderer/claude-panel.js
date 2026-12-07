@@ -1,4 +1,4 @@
-// Painel lateral do Claude: notas em tempo real, listas de produção, plano de filmagem e conversa.
+// Painel lateral do Claude (sempre sob demanda): notas, listas de produção, plano de filmagem e conversa.
 import { h, toast, toCSV, miniMarkdown } from './ui.js';
 import { call, newId, saveBytes, textToBase64 } from './platform.js';
 import { stats } from '../core/stats.js';
@@ -15,7 +15,7 @@ const BD_CATS = [
   ['sound', 'Som e música'], ['stunts', 'Dublês'],
 ];
 
-export function createClaudePanel({ root, getView, getDoc, getSettings, onStatus, openEpisode, flush }) {
+export function createClaudePanel({ root, getView, getDoc, getSettings, onStatus, openEpisode, flush, openPath: openPathCb }) {
   const state = {
     tab: 'notas',
     notes: [], summary: '', notesFor: null, analyzing: false, lastSceneHash: null, lastEdit: 0,
@@ -51,7 +51,7 @@ export function createClaudePanel({ root, getView, getDoc, getSettings, onStatus
   function cancel(key) { const id = running.get(key); if (id) call('call.cancel', { id }); }
 
   // -------------------------------------------------------------------------
-  // Notas (análise em tempo real)
+  // Notas (só quando o autor pede: Ctrl+Shift+N ou botões)
 
   const hash = (s) => { let x = 0; for (let i = 0; i < s.length; i++) x = (x * 31 + s.charCodeAt(i)) | 0; return x; };
 
@@ -84,21 +84,43 @@ export function createClaudePanel({ root, getView, getDoc, getSettings, onStatus
     render();
   }
 
-  // chamado pelo app a cada edição: agenda a análise em tempo real da cena atual
+  // chamado pelo app a cada edição. O Claude só analisa quando o autor pede.
   function onEdit() {
-    const s = getSettings();
     if (state.seriesStats) state.seriesStats.stale = true;
-    if (getDoc().plain) return; // bíblia: sem análise de cena em tempo real
-    if (s.claude.realtime && hasKey()) scheduleRealtimeWith((s.claude.idleSeconds || 20) * 1000);
+    if (state.bookStats) state.bookStats.stale = true;
   }
-  let rtTimer;
-  function scheduleRealtimeWith(ms) {
-    clearTimeout(rtTimer);
-    rtTimer = setTimeout(() => {
-      const s = getSettings();
-      if (!s.claude.realtime || !hasKey() || state.busy.notes) return;
-      analyzeScene({ auto: true });
-    }, ms);
+
+  const isProse = () => getDoc().prose;
+  const isRomance = () => getDoc().project?.type === 'romance';
+
+  // romance: o capítulo cumpre o planejado?
+  async function analyzeChapter() {
+    if (!isProse()) { toast('Abra um capítulo para pedir as notas.'); return; }
+    state.analyzing = true; setTab('notas');
+    onStatus?.('Claude lendo o capítulo…');
+    const res = await run('claude.chapterCheck', { text: getDoc().text }, 'notes');
+    onStatus?.('');
+    state.analyzing = false;
+    if (res) {
+      const ep = getDoc().project?.episodes.find((e) => e.path === getDoc().path);
+      state.notes = res.data.notes; state.summary = res.data.summary; state.notesFor = ep ? (ep.title === `Capítulo ${ep.n}` ? ep.title : `Capítulo ${ep.n} — ${ep.title}`) : 'Capítulo';
+    }
+    render();
+  }
+  async function analyzeBook() {
+    state.analyzing = true; setTab('notas');
+    onStatus?.('Claude lendo o livro…');
+    const res = await run('claude.analyze', { text: getDoc().text, scope: 'book' }, 'notes');
+    onStatus?.('');
+    state.analyzing = false;
+    if (res) { state.notes = res.data.notes; state.summary = res.data.summary; state.notesFor = `Livro — ${getDoc().project.name}`; }
+    render();
+  }
+  /** Ctrl+Shift+N: notas sobre o trecho em que o autor está (cena ou capítulo). */
+  function notesNow() {
+    if (isProse()) return analyzeChapter();
+    if (getDoc().plain) { toast(isRomance() ? 'Abra um capítulo, ou peça a análise do livro.' : 'Abra um roteiro para pedir notas.'); return; }
+    return analyzeScene();
   }
 
   async function analyzeSeries() {
@@ -136,15 +158,19 @@ export function createClaudePanel({ root, getView, getDoc, getSettings, onStatus
   }
 
   function renderNotes() {
-    const s = getSettings();
+    const busy = state.busy.notes;
     const head = h('div', { class: 'row' },
-      h('label', { class: 'check', title: 'Analisa a cena em que você está depois de alguns segundos sem digitar' },
-        h('input', { type: 'checkbox', checked: s.claude.realtime, onchange: (e) => root.dispatchEvent(new CustomEvent('setting', { detail: { claude: { realtime: e.target.checked } } })) }),
-        'Tempo real'),
-      h('span', { class: 'grow' }),
-      h('button', { onclick: () => analyzeScene(), disabled: state.busy.notes }, 'Esta cena'),
-      h('button', { onclick: analyzeAll, disabled: state.busy.notes }, getDoc().project ? 'Episódio' : 'Roteiro todo'),
-      getDoc().project ? h('button', { onclick: analyzeSeries, disabled: state.busy.notes, title: 'Continuidade, arcos e ganchos entre episódios' }, 'Temporada') : null);
+      h('span', { class: 'muted small grow', title: 'O Claude só lê o texto quando você pede' }, 'Notas sob demanda · Ctrl+Shift+N'),
+      ...(isRomance() ? [
+        isProse() ? h('button', { onclick: analyzeChapter, disabled: busy, title: 'Este capítulo cumpre o planejado? Ponto de vista, personagens, continuidade' }, 'Este capítulo') : null,
+        h('button', { onclick: analyzeBook, disabled: busy, title: 'Continuidade, arcos e pontas soltas no livro inteiro' }, 'Livro'),
+      ] : getDoc().plain ? [
+        getDoc().project ? h('button', { onclick: analyzeSeries, disabled: busy }, 'Temporada') : null,
+      ] : [
+        h('button', { onclick: () => analyzeScene(), disabled: busy }, 'Esta cena'),
+        h('button', { onclick: analyzeAll, disabled: busy }, getDoc().project ? 'Episódio' : 'Roteiro todo'),
+        getDoc().project ? h('button', { onclick: analyzeSeries, disabled: busy, title: 'Continuidade, arcos e ganchos entre episódios' }, 'Temporada') : null,
+      ]));
     const list = h('div', { class: 'notes' });
     if (state.busy.notes) list.append(h('p', { class: 'muted pulse' }, 'Lendo… ', h('button', { class: 'link', onclick: () => cancel('notes') }, 'cancelar')));
     if (!hasKey()) list.append(h('p', { class: 'muted' }, 'Configure o Claude em Configurações (Ctrl+,) para ativar a análise.'));
@@ -187,7 +213,7 @@ export function createClaudePanel({ root, getView, getDoc, getSettings, onStatus
       if (ranges.length > 1) onStatus?.(`Claude revisando… ${i + 1}/${ranges.length}`);
       const passage = view.state.doc.sliceString(r.from, r.to);
       if (!passage.trim()) continue;
-      const res = await run('claude.grammar', { passage }, 'grammar');
+      const res = await run('claude.grammar', { passage, kind: isProse() ? 'prosa' : 'roteiro' }, 'grammar');
       if (!res) break;
       total += applyClaudeCorrections(view, res.data.corrections, r.from, r.to);
     }
@@ -211,6 +237,42 @@ export function createClaudePanel({ root, getView, getDoc, getSettings, onStatus
   }
 
   let listView = 'cenas';
+  // romance: capítulos (ficha e palavras) e personagens × capítulos
+  let bookView = 'capitulos';
+  function renderBookLists() {
+    const p = getDoc().project;
+    if (!state.bookStats || state.bookStats.dir !== p.dir || state.bookStats.stale) {
+      state.bookStats = { dir: p.dir, loading: true, chapters: [], characters: [] };
+      flush?.().then(() => call('project.mentions', { dir: p.dir })).then((r) => { state.bookStats = { dir: p.dir, ...r }; render(); }).catch((e) => toast(e.message, { error: true }));
+    }
+    const bs = state.bookStats;
+    const sel = h('select', { onchange: (e) => { bookView = e.target.value; render(); } },
+      [['capitulos', 'Capítulos (escaleta)'], ['personagens', 'Personagens × capítulos']].map(([v, l]) => h('option', { value: v, selected: v === bookView }, l)));
+    let columns, rows, title;
+    if (bookView === 'capitulos') {
+      title = 'Escaleta';
+      columns = [{ key: 'n', label: '#', weight: 0.4 }, { key: 'title', label: 'Capítulo', weight: 2 }, { key: 'pov', label: 'Ponto de vista', weight: 1.2 }, { key: 'status', label: 'Situação', weight: 1 }, { key: 'words', label: 'Palavras', weight: 0.8 }, { key: 'synopsis', label: 'Sinopse', weight: 4 }];
+      rows = p.episodes.map((e) => ({ n: e.n, title: e.title, pov: e.pov, status: e.status, words: (bs.chapters.find((c) => c.file === e.file)?.words ?? e.words ?? '').toLocaleString?.('pt-BR') ?? '', synopsis: e.synopsis, __path: e.path }));
+    } else {
+      title = 'Personagens × capítulos';
+      const chs = bs.chapters || [];
+      columns = [{ key: 'name', label: 'Personagem', weight: 2 }, ...chs.map((c) => ({ key: `c${c.n}`, label: String(c.n).padStart(2, '0'), weight: 0.35 })), { key: 'caps', label: 'Caps.', weight: 0.5 }];
+      rows = (bs.characters || []).map((ch) => {
+        const r = { name: ch.name, caps: 0 };
+        chs.forEach((c) => { const k = c.mentions[ch.name] || 0; r[`c${c.n}`] = k || '·'; if (k) r.caps++; });
+        return r;
+      }).sort((a, b) => b.caps - a.caps);
+    }
+    const total = (bs.chapters || []).reduce((n, c) => n + c.words, 0);
+    return [h('div', { class: 'row' }, sel),
+      h('p', { class: 'muted small' }, bs.loading ? 'Contando…' : `${p.episodes.length} capítulos · ${total.toLocaleString('pt-BR')} palavras · ${p.characters.length} fichas de personagem`),
+      bookView === 'personagens' && !p.characters.length ? h('p', { class: 'muted' }, 'Crie fichas de personagem na barra lateral (Ctrl+\\) para ver em que capítulos cada um aparece.') : null,
+      tableEl(columns, rows, (r) => r.__path && openPathCb?.(r.__path)),
+      h('div', { class: 'row end' },
+        h('button', { onclick: () => exportCSV(title, columns, rows) }, 'CSV'),
+        h('button', { onclick: () => exportPDF(title, columns, rows) }, 'PDF'))];
+  }
+
   function renderLists() {
     const st = localLists();
     const views = [['cenas', 'Cenas'], ['personagens', 'Personagens'], ['locacoes', 'Locações'],
@@ -391,6 +453,7 @@ export function createClaudePanel({ root, getView, getDoc, getSettings, onStatus
     let chars = 0;
     onStatus?.('Claude editando…');
     const res = await run('claude.edit', {
+      kind: isProse() || getDoc().plain ? 'prosa' : 'roteiro',
       text, instruction, history,
       scopeText: scope.from === 0 && scope.to === text.length ? null : text.slice(scope.from, scope.to),
       scopeLabel: scope.label,
@@ -503,9 +566,10 @@ export function createClaudePanel({ root, getView, getDoc, getSettings, onStatus
   // -------------------------------------------------------------------------
   function render() {
     const focusChat = state.tab === 'conversa' && document.activeElement === chatInput;
-    tabs.replaceChildren(...[['notas', 'Notas'], ['listas', 'Listas'], ['plano', 'Plano'], ['conversa', 'Conversa']].map(([k, l]) =>
+    if (isRomance() && state.tab === 'plano') state.tab = 'notas';
+    tabs.replaceChildren(...[['notas', 'Notas'], ['listas', 'Listas'], ...(isRomance() ? [] : [['plano', 'Plano']]), ['conversa', 'Conversa']].map(([k, l]) =>
       h('button', { class: state.tab === k ? 'active' : '', onclick: () => setTab(k) }, l, state.busy[{ notas: 'notes', listas: 'breakdown', plano: 'schedule', conversa: 'chat' }[k]] || (k === 'conversa' && state.busy.edit) ? h('span', { class: 'dot' }) : null)));
-    const content = state.tab === 'notas' ? renderNotes() : state.tab === 'listas' ? renderLists() : state.tab === 'plano' ? renderSchedule() : renderChat();
+    const content = state.tab === 'notas' ? renderNotes() : state.tab === 'listas' ? (isRomance() ? renderBookLists() : renderLists()) : state.tab === 'plano' ? renderSchedule() : renderChat();
     body.replaceChildren(...content.flat().filter(Boolean));
     body.className = `panel-body tab-${state.tab}`;
     if (focusChat) chatInput.focus();
@@ -513,7 +577,7 @@ export function createClaudePanel({ root, getView, getDoc, getSettings, onStatus
   render();
 
   return {
-    setTab, render, onEdit, analyzeScene, analyzeAll, analyzeSeries, grammar, makeBreakdown, makeSchedule, loadProduction, editPrompt, editText,
+    setTab, render, onEdit, analyzeScene, analyzeAll, analyzeSeries, analyzeChapter, analyzeBook, notesNow, grammar, makeBreakdown, makeSchedule, loadProduction, editPrompt, editText,
     focusChat: () => { setTab('conversa'); setTimeout(() => chatInput?.focus(), 0); },
   };
 }

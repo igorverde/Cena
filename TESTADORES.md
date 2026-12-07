@@ -1,6 +1,6 @@
 # Testando o Cena
 
-Obrigado por testar! O Cena é um editor de roteiro minimalista, com o Claude integrado.
+Obrigado por testar! O Cena é um editor minimalista de roteiros e romances, com o Claude integrado.
 
 ## Instalar no Mac
 
@@ -32,13 +32,14 @@ Entre com sua conta (`/login`), saia com `/exit` e, no Cena, abra **Cmd+,** → 
 
 ## Atalhos
 
-No Mac, onde a ajuda diz **Ctrl**, use **Cmd**. Os principais: **Cmd+K** (todos os comandos), **Tab** (alterna personagem/cena/transição), **Cmd+J** (painel do Claude), **Cmd+Shift+E** (pedir ao Claude para editar o trecho), **Cmd+E** (exportar PDF), **F1** (ajuda).
+No Mac, onde a ajuda diz **Ctrl**, use **Cmd**. Os principais: **Cmd+K** (todos os comandos), **Tab** (alterna personagem/cena/transição), **Cmd+J** (painel do Claude), **Cmd+Shift+E** (pedir ao Claude para editar o trecho), **Cmd+Shift+N** (notas do Claude sobre a cena ou o capítulo), **Cmd+\\** (episódios ou capítulos do projeto), **Cmd+E** (exportar PDF), **F1** (ajuda).
 
 ## O que nos interessa saber
 
 - O que travou, sumiu ou fez algo inesperado (e o que você estava fazendo na hora);
 - Se o PDF e o FDX saíram como você esperava (compare com o Final Draft, se tiver);
 - O que faltou para você trocar seu editor atual pelo Cena;
-- Se as notas, listas, plano de filmagem e edições do Claude ajudaram ou atrapalharam.
+- Se as notas, listas, plano de filmagem e edições do Claude ajudaram ou atrapalharam;
+- **Romance:** se o modo de prosa (travessão, aspas, recuo), a escaleta, as fichas de personagem e o manuscrito em .docx/PDF servem para o seu jeito de escrever.
 
 Seus roteiros ficam em **Documentos/Roteiros** como arquivos `.fountain` (texto puro), que você pode abrir em qualquer outro programa.

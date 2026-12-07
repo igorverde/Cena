@@ -2,11 +2,12 @@
 import { platform, call, saveBytes, pickFile } from './platform.js';
 import { h, toast, modal, confirmBox, prompt, debounce, timeAgo, miniMarkdown } from './ui.js';
 import {
-  createEditor, setDoc, editorConfig, relint, clearSpellCache, setPageBreaks,
+  createEditor, setDoc, editorConfig, relint, clearSpellCache, setPageBreaks, setChapterCard,
   getSuggestions, acceptAll, rejectAll, nextSuggestion, currentScene, sceneRanges, goTo,
 } from './editor.js';
 import { createClaudePanel } from './claude-panel.js';
 import { createSidebar } from './sidebar.js';
+import { countWords } from '../core/words.js';
 import { Speller } from '../core/spell.js';
 import { fromFDX } from '../core/fdx.js';
 import { fixFormatting } from '../core/format.js';
@@ -44,7 +45,8 @@ async function init() {
   app.panel = createClaudePanel({
     root: $('#panel'),
     getView: () => app.view,
-    getDoc: () => ({ ...app.doc, text: app.view.state.doc.toString(), project: app.project, plain: editorConfig.mode === 'plain' }),
+    getDoc: () => ({ ...app.doc, text: app.view.state.doc.toString(), project: app.project, plain: editorConfig.mode === 'plain', prose: editorConfig.mode === 'prose' }),
+    openPath: (p) => openPath(p),
     getSettings: () => app.settings,
     onStatus: (s) => { app.claudeStatus = s; updateStatus(); },
     openEpisode: async (n) => { const e = app.project?.episodes.find((x) => String(x.n) === String(n)); if (e && e.path !== app.doc.path) await openPath(e.path); return !!e; },
@@ -58,7 +60,9 @@ async function init() {
     onChanged: () => reloadProject(),
     actions: {
       beforeFileChange: () => flushAll(),
-      analyzeSeries: () => { togglePanel('notas', true); app.panel.analyzeSeries(); },
+      analyzeSeries: () => { togglePanel('notas', true); app.project?.type === 'romance' ? app.panel.analyzeBook() : app.panel.analyzeSeries(); },
+      outline: () => showOutline(),
+      exportBook: (f) => exportBook(f),
       saveDraft: saveProjectDraft,
       drafts: showDrafts,
       exportSeason,
@@ -154,8 +158,10 @@ async function languageTool(state) {
 
 function loadIntoEditor(d) {
   app.doc = { path: d.path, name: d.name, text: d.text, savedText: d.text, mtime: d.mtime };
-  editorConfig.mode = /\.(md|txt)$/i.test(d.path) ? 'plain' : 'script';
+  const chapter = app.project?.type === 'romance' ? app.project.episodes.find((e) => e.path === d.path) : null;
+  editorConfig.mode = chapter ? 'prose' : /\.(md|txt)$/i.test(d.path) ? 'plain' : 'script';
   document.body.classList.toggle('plain-mode', editorConfig.mode === 'plain');
+  document.body.classList.toggle('prose-mode', editorConfig.mode === 'prose');
   app.stats = null;
   setDoc(app.view, d.text);
   app.save = { state: 'saved', at: d.mtime, error: null };
@@ -163,6 +169,8 @@ function loadIntoEditor(d) {
   document.title = `${shown}${app.project ? ` — ${app.project.name}` : ''} — Cena`;
   $('#docname').textContent = app.project ? `${app.project.name} · ${shown}` : shown;
   app.sidebar.render();
+  updateCard();
+  app.words = null; refreshWords();
   app.panel.loadProduction();
   updateStatus();
   app.view.focus();
@@ -186,20 +194,109 @@ async function reloadProject() {
   if (!app.project) return;
   app.project = await call('project.open', { dir: app.project.dir });
   app.sidebar.render();
+  updateCard();
 }
 
 // ---------------------------------------------------------------------------
 // Projetos (séries)
 
-async function newProject() {
-  const name = await prompt('Novo projeto (série)', 'Minha série', 'Nome da série. O Cena cria uma pasta com a bíblia e o primeiro episódio.');
+async function newProject(type = 'serie') {
+  const romance = type === 'romance';
+  const name = await prompt(romance ? 'Novo romance' : 'Novo projeto (série)', romance ? 'Meu romance' : 'Minha série',
+    romance ? 'Título do livro. O Cena cria uma pasta com o planejamento, a pasta de personagens e o primeiro capítulo.' : 'Nome da série. O Cena cria uma pasta com a bíblia e o primeiro episódio.');
   if (!name) return;
   await flushAll();
-  const p = await call('project.create', { name });
+  const p = await call('project.create', { name, type });
   app.project = p;
-  await openPath(p.episodes[0].path);
+  // no romance, começa pelo planejamento
+  await openPath(romance ? p.bible : p.episodes[0].path);
   document.body.classList.add('sidebar-open');
-  toast('Projeto criado. Ctrl+\\ mostra e esconde os episódios.', { ms: 6000 });
+  toast(romance ? 'Romance criado. Planeje aqui, crie as fichas dos personagens e a escaleta; Ctrl+\\ mostra e esconde a barra.' : 'Projeto criado. Ctrl+\\ mostra e esconde os episódios.', { ms: 7000 });
+}
+
+// ---------------------------------------------------------------------------
+// Romance: escaleta, ficha do capítulo, palavras, exportação
+
+function updateCard() {
+  const ch = app.project?.type === 'romance' ? app.project.episodes.find((e) => e.path === app.doc.path) : null;
+  setChapterCard(app.view, ch ? { n: ch.n, pov: ch.pov, status: ch.status, synopsis: ch.synopsis, file: ch.file } : null);
+}
+editorConfig.onCardClick = (c) => showOutline(c.file);
+
+async function refreshWords() {
+  if (app.project?.type !== 'romance') return;
+  try { app.words = await call('project.words', { dir: app.project.dir }); } catch { /* ignora */ }
+  for (const c of app.words?.chapters || []) { const e = app.project.episodes.find((x) => x.file === c.file); if (e) e.words = c.words; }
+  app.sidebar.render();
+  updateStatus();
+}
+
+/** Escaleta: a ficha de todos os capítulos (título, ponto de vista, situação, sinopse). */
+async function showOutline(focusFile) {
+  if (app.project?.type !== 'romance') return;
+  await flushAll();
+  await reloadProject();
+  const p = app.project;
+  const STATUS = [['planejado', 'planejado'], ['rascunho', 'rascunho'], ['revisado', 'revisado']];
+  const rows = p.episodes.map((e) => {
+    const pov = h('input', { type: 'text', value: e.pov, placeholder: 'quem narra / ponto de vista' });
+    const st = h('select', {}, STATUS.map(([v, l]) => h('option', { value: v, selected: (e.status || 'planejado') === v }, l)));
+    const syn = h('textarea', { placeholder: 'O que acontece neste capítulo? O que muda? Como termina?' }, e.synopsis);
+    return { e, pov, st, syn, tr: h('tr', { id: `ol-${e.n}` }, h('td', { class: 'n' }, String(e.n).padStart(2, '0')),
+      h('td', { style: { width: '28%' } }, h('b', {}, e.title), h('div', { class: 'row', style: { marginTop: '4px' } }, st), h('div', { style: { marginTop: '4px' } }, pov)),
+      h('td', {}, syn)) };
+  });
+  const save = async () => {
+    for (const r of rows) {
+      const f = { pov: r.pov.value.trim(), status: r.st.value, synopsis: r.syn.value.trim() };
+      if (f.pov !== r.e.pov || f.status !== (r.e.status || 'planejado') || f.synopsis !== r.e.synopsis) await call('project.updateItem', { dir: p.dir, file: r.e.file, fields: f });
+    }
+    await reloadProject();
+  };
+  const m = modal(`Escaleta — ${p.name}`, h('div', { class: 'outline' },
+    h('p', { class: 'muted small' }, 'Planeje os capítulos antes de escrever. O Claude usa estas fichas para dizer se o capítulo cumpre o planejado (Ctrl+Shift+N).'),
+    h('div', { class: 'table-wrap', style: { maxHeight: '60vh' } }, h('table', {}, h('tbody', {}, rows.map((r) => r.tr)))),
+    h('div', { class: 'row end full', style: { marginTop: '12px' } },
+      h('button', { onclick: async () => { await save(); const t = await prompt('Novo capítulo', `Capítulo ${p.episodes.length + 1}`); if (t) { await call('project.addEpisode', { dir: p.dir, title: t }); m.close(); showOutline(); } } }, '+ Capítulo'),
+      h('button', { onclick: () => m.close() }, 'Cancelar'),
+      h('button', { class: 'primary', onclick: async () => { await save(); m.close(); toast('Escaleta salva.'); } }, 'Salvar'))), { wide: true });
+  if (focusFile) {
+    const r = rows.find((x) => x.e.file === focusFile);
+    if (r) setTimeout(() => { r.tr.scrollIntoView({ block: 'center' }); r.syn.focus(); }, 50);
+  }
+}
+
+async function exportBook(format) {
+  if (app.project?.type !== 'romance') return;
+  await flushAll();
+  try {
+    const out = await call('project.exportBook', { dir: app.project.dir, format });
+    const r = await saveBytes(`${out.name}${format === 'pdf' ? ' - manuscrito' : ''}.${out.ext}`, out.base64, out.ext, out.mime);
+    if (r) toast(`Exportado: ${r.path}`, platform.mode === 'desktop' ? { action: { label: 'Mostrar', run: () => call('shell.show', { path: r.path }) } } : {});
+  } catch (e) { toast(`Erro ao exportar: ${e.message}`, { error: true }); }
+}
+
+async function setGoal() {
+  const g = await prompt('Meta diária', String(app.project.goal || 1000), 'Quantas palavras por dia? (0 desliga a meta)');
+  if (g == null) return;
+  await call('project.updateMeta', { dir: app.project.dir, goal: Number(g) || 0 });
+  await reloadProject(); refreshWords();
+}
+async function setAuthor() {
+  const a = await prompt('Autor', app.project.author || '', 'Nome que aparece na página de rosto e no cabeçalho do manuscrito.');
+  if (a == null) return;
+  await call('project.updateMeta', { dir: app.project.dir, author: a.trim() });
+  await reloadProject();
+}
+async function updateSummaries() {
+  if (app.project?.type !== 'romance') return;
+  await flushAll();
+  app.claudeStatus = 'Claude resumindo capítulos…'; updateStatus();
+  try {
+    const r = await call('claude.summarize', { dir: app.project.dir }, (ev) => { if (ev.type === 'progress') { app.claudeStatus = `Claude resumindo ${ev.done + 1}/${ev.total}…`; updateStatus(); } });
+    toast(r.total ? `${r.updated} resumo(s) atualizado(s). O Claude usa os resumos quando o livro fica grande demais para ler inteiro.` : 'Os resumos já estão em dia.', { ms: 6000 });
+  } catch (e) { toast(e.message, { error: true }); }
+  app.claudeStatus = ''; updateStatus();
 }
 
 async function adoptFolder() {
@@ -303,6 +400,7 @@ async function saveNow({ snapshot = false } = {}) {
     const r = await call('doc.save', { path: app.doc.path, text, snapshot });
     app.doc.savedText = text;
     app.doc.mtime = r.mtime;
+    if (editorConfig.mode === 'prose') refreshWords();
     app.save = { state: app.view.state.doc.toString() === text ? 'saved' : 'dirty', at: r.savedAt, error: null };
     if (app.settings.cloud.provider !== 'none') { app.cloud.state = 'pending'; autoCloud(); }
   } catch (e) {
@@ -386,9 +484,23 @@ function updateReviewBar() {
 // ---------------------------------------------------------------------------
 // Barra de status (discreta, some enquanto se digita)
 
+function proseStatus() {
+  const words = countWords(app.view.state.doc.toString());
+  const ep = app.project?.episodes.find((e) => e.path === app.doc.path);
+  const parts = [`${words.toLocaleString('pt-BR')} palavras`];
+  if (ep) parts.push(`cap. ${ep.n}/${app.project.episodes.length}`);
+  if (app.words) {
+    // total do livro = total salvo + diferença do capítulo em edição
+    const saved = app.words.chapters.find((c) => c.file === ep?.file)?.words ?? words;
+    const today = Math.max(0, app.words.today + (words - saved));
+    parts.push(app.project.goal ? `hoje ${today.toLocaleString('pt-BR')}/${app.project.goal.toLocaleString('pt-BR')}${today >= app.project.goal ? ' ✓' : ''}` : `hoje +${today.toLocaleString('pt-BR')}`);
+  }
+  return parts.join('  ·  ');
+}
+
 function updateStatus() {
   if (!app.view) return;
-  if (!app.stats && editorConfig.mode === 'plain') {
+  if (!app.stats && editorConfig.mode !== 'script') {
     app.stats = { pages: 0, scenes: [], pageStarts: [], plain: true };
     setPageBreaks(app.view, [], false);
   }
@@ -409,7 +521,9 @@ function updateStatus() {
   const saveTxt = { saved: 'salvo', dirty: 'editando', saving: 'salvando…', error: 'erro ao salvar' }[app.save.state];
   const cloudTxt = { off: '', pending: 'nuvem ⋯', syncing: 'nuvem ⟳', synced: 'nuvem ✓', error: 'nuvem ⚠' }[app.cloud.state] || '';
   const parts = [
-    app.stats.plain ? (app.project && app.doc.path === app.project.bible ? 'Bíblia da série' : 'texto') : curPage ? `pág. ${curPage}/${app.stats.pages}` : `${app.stats.pages} pág.`,
+    editorConfig.mode === 'prose' ? proseStatus()
+      : app.stats.plain ? (app.project && app.doc.path === app.project.bible ? (app.project.type === 'romance' ? 'Planejamento' : 'Bíblia da série') : app.project?.characters?.some((c) => c.path === app.doc.path) ? 'Ficha de personagem' : 'texto')
+      : curPage ? `pág. ${curPage}/${app.stats.pages}` : `${app.stats.pages} pág.`,
     !app.stats.plain && sc.total ? (sc.index >= 0 ? `cena ${sc.index + 1}/${sc.total}` : `${sc.total} cenas`) : null,
     saveTxt,
     cloudTxt || null,
@@ -430,6 +544,10 @@ function updateStatus() {
 const baseName = () => (app.doc.name || 'roteiro').replace(/\.fountain$/i, '');
 
 async function exportAs(format) {
+  if (editorConfig.mode !== 'script') {
+    if (app.project?.type === 'romance') return exportBook(format === 'pdf' ? 'pdf' : format === 'fdx' ? 'docx' : 'md');
+    toast('Este documento é texto; exporte um roteiro ou o livro.'); return;
+  }
   await flushAll();
   try {
     const out = await call('export.file', { format, text: app.view.state.doc.toString() });
@@ -502,7 +620,8 @@ async function openLibrary() {
     h('div', { class: 'row end' },
       h('button', { onclick: () => { m.close(); importFDX(); } }, platform.mode === 'desktop' ? 'Outro arquivo…' : 'Enviar arquivo (.fountain / .fdx)…'),
       platform.mode === 'desktop' ? h('button', { onclick: () => { m.close(); adoptFolder(); } }, 'Abrir pasta como projeto…') : null,
-      h('button', { onclick: () => { m.close(); newProject(); } }, 'Novo projeto (série)'),
+      h('button', { onclick: () => { m.close(); newProject('serie'); } }, 'Nova série'),
+      h('button', { onclick: () => { m.close(); newProject('romance'); } }, 'Novo romance'),
       h('button', { class: 'primary', onclick: () => { m.close(); newDoc(); } }, 'Novo roteiro'))));
 }
 
@@ -596,7 +715,8 @@ function showHelp() {
     ['Ctrl+G', 'ir para cena'],
     ['Ctrl+J', 'painel do Claude'],
     ['Ctrl+Shift+L', 'conversar com o Claude'],
-    ['Ctrl+Shift+E', 'pedir ao Claude para editar a seleção ou a cena'],
+    ['Ctrl+Shift+E', 'pedir ao Claude para editar a seleção, a cena ou o capítulo'],
+    ['Ctrl+Shift+N', 'notas do Claude sobre esta cena ou este capítulo (o Claude só lê quando você pede)'],
     ['Ctrl+Shift+G', 'revisar o português da cena com o Claude'],
     ['Ctrl+Shift+I', 'corrigir formatação do roteiro'],
     ['Ctrl+F', 'buscar e substituir'],
@@ -626,7 +746,21 @@ function showHelp() {
 const COMMANDS = () => [
   { label: 'Novo roteiro', key: 'Ctrl+N', run: () => newDoc() },
   { label: 'Abrir…', key: 'Ctrl+O', run: openDialog },
-  { label: 'Novo projeto (série)…', run: newProject },
+  { label: 'Novo projeto: série…', run: () => newProject('serie') },
+  { label: 'Novo projeto: romance…', run: () => newProject('romance') },
+  { label: 'Claude: notas sobre esta cena / este capítulo', key: 'Ctrl+Shift+N', run: () => { togglePanel('notas', true); app.panel.notesNow(); } },
+  ...(app.project?.type === 'romance' ? [
+    { label: 'Escaleta (ficha dos capítulos)…', run: () => showOutline() },
+    { label: 'Novo personagem (ficha)…', run: () => app.sidebar.addCharacter() },
+    { label: 'Claude: este capítulo cumpre o planejado?', run: () => { togglePanel('notas', true); app.panel.analyzeChapter(); } },
+    { label: 'Claude: analisar o livro inteiro', run: () => { togglePanel('notas', true); app.panel.analyzeBook(); } },
+    { label: 'Claude: atualizar resumos dos capítulos', run: updateSummaries },
+    { label: 'Exportar manuscrito (.docx)', run: () => exportBook('docx') },
+    { label: 'Exportar manuscrito (PDF)', run: () => exportBook('pdf') },
+    { label: 'Exportar livro em Markdown', run: () => exportBook('md') },
+    { label: `Meta diária de palavras${app.project.goal ? ` (${app.project.goal})` : ''}…`, run: setGoal },
+    { label: `Autor do livro${app.project.author ? ` (${app.project.author})` : ''}…`, run: setAuthor },
+  ] : []),
   ...(platform.mode === 'desktop' ? [{ label: 'Abrir pasta como projeto…', run: adoptFolder }] : []),
   ...(app.project ? [
     { label: 'Episódios (barra lateral)', key: 'Ctrl+\\', run: toggleSidebar },
@@ -659,7 +793,6 @@ const COMMANDS = () => [
   { label: 'Claude: conversar sobre o roteiro', key: 'Ctrl+Shift+L', run: () => { document.body.classList.add('panel-open'); app.panel.focusChat(); } },
   { label: 'Painel do Claude', key: 'Ctrl+J', run: () => togglePanel() },
   { label: 'Listas (cenas, personagens, locações)', run: () => togglePanel('listas') },
-  { label: `Claude em tempo real: ${app.settings.claude.realtime ? 'desligar' : 'ligar'}`, run: () => updateSettings({ claude: { realtime: !app.settings.claude.realtime } }) },
   { label: 'Buscar e substituir', key: 'Ctrl+F', run: () => openSearchPanel(app.view) },
   { label: 'Histórico de versões', run: showHistory },
   { label: 'Sincronizar com a nuvem agora', run: async () => { await saveNow({ snapshot: true }); await pushCloud(); toast(app.cloud.state === 'synced' ? 'Sincronizado.' : app.cloud.state === 'off' ? 'Nuvem não configurada.' : `Nuvem: ${app.cloud.error}`, { error: app.cloud.state === 'error' }); } },
@@ -771,9 +904,7 @@ function openSettings() {
       sel('Usar o Claude por', 'claude.provider', [['subscription', 'Minha assinatura (Claude Code)'], ['api', 'Chave da API (cobrança por uso)']]),
       claudeBox,
       sel('Modelo', 'claude.model', DEFAULT_MODEL_LIST),
-      chk('Análise em tempo real da cena em que você está', 'claude.realtime'),
       chk('Aplicar as edições do Claude direto no texto, sem revisão (Ctrl+Z desfaz)', 'claude.directEdits'),
-      txt('Segundos sem digitar antes de analisar', 'claude.idleSeconds', { type: 'number', min: 5, max: 300 }),
       h('div', { class: 'row' }, h('button', { onclick: async (e) => {
         e.target.disabled = true; e.target.textContent = 'Testando…';
         try {
@@ -811,6 +942,7 @@ function bindKeys() {
     'ctrl+shift+l': () => { document.body.classList.add('panel-open'); app.panel.focusChat(); },
     'ctrl+shift+g': () => app.panel.grammar('scene'), 'ctrl+shift+i': fixAllFormatting,
     'ctrl+shift+e': () => app.panel.editPrompt('auto'),
+    'ctrl+shift+n': () => { togglePanel('notas', true); app.panel.notesNow(); },
     'ctrl+,': openSettings, 'f1': showHelp, 'ctrl+shift+f11': toggleFocus, 'ctrl+\\': toggleSidebar,
     'f11': () => (platform.mode === 'desktop' ? call('window.fullscreen') : document.documentElement.requestFullscreen?.()),
   };

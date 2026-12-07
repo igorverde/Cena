@@ -43,7 +43,7 @@ test('assinatura: saída estruturada e argumentos da CLI', async () => {
   assert.equal(args[args.indexOf('--model') + 1], 'claude-opus-5-5');
   assert.equal(args[args.indexOf('--effort') + 1], 'low');
   assert.equal(JSON.parse(args[args.indexOf('--json-schema') + 1]).properties.corrections.type, 'array');
-  assert.match(args[args.indexOf('--system-prompt') + 1], /assistente de roteiro/);
+  assert.match(args[args.indexOf('--system-prompt') + 1], /assistente integrado ao Cena/);
   assert.match(stdin, /Tem alguém ai\?/);
   assert.equal(fs.realpathSync(cwd), fs.realpathSync(cfg.cwd));
 });

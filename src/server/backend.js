@@ -11,6 +11,7 @@ import * as claude from './claude.js';
 import { toPDF, tablePDF } from '../core/pdf.js';
 import { toFDX } from '../core/fdx.js';
 import { stats as scriptStats } from '../core/stats.js';
+import { toDOCX, toManuscriptPDF } from '../core/manuscript.js';
 import * as proj from './project.js';
 
 const require = createRequire(import.meta.url);
@@ -36,7 +37,7 @@ const DEFAULTS = {
   spellcheck: true,
   userWords: [],
   languagetool: { enabled: false, url: 'https://api.languagetool.org/v2/check' },
-  claude: { provider: 'subscription', cliPath: '', apiKey: '', model: claude.DEFAULT_MODEL, realtime: true, idleSeconds: 20, directEdits: false },
+  claude: { provider: 'subscription', cliPath: '', apiKey: '', model: claude.DEFAULT_MODEL, directEdits: false },
   cloud: { provider: 'none', webdav: { url: '', username: '', password: '' }, folder: '' },
   recent: [],
   recentProjects: [],
@@ -133,13 +134,28 @@ export function createBackend({ secrets = null, mode = 'web', dirs = {} } = {}) 
   async function openProject(dir) {
     const p = await proj.readProject(dir);
     const s = await loadSettings();
-    for (const e of p.episodes) {
-      try { e.pages = scriptStats(await fs.readFile(e.path, 'utf8'), { paper: s.paper, lang: s.lang }).pages; } catch { e.pages = 0; }
+    if (p.type === 'romance') {
+      for (const e of p.episodes) e.words = proj.countWords(await fs.readFile(e.path, 'utf8'));
+      Object.assign(p, await wordProgress(dir, p.episodes.reduce((n, e) => n + e.words, 0)));
+    } else {
+      for (const e of p.episodes) {
+        try { e.pages = scriptStats(await fs.readFile(e.path, 'utf8'), { paper: s.paper, lang: s.lang }).pages; } catch { e.pages = 0; }
+      }
     }
     await touchRecentProject(dir);
     return p;
   }
-  // contexto da série para o Claude: obra inteira, ou só a bíblia (análise em tempo real)
+  // palavras escritas hoje: diferença entre o total agora e o total no primeiro registro do dia
+  const goalsFile = path.join(dataDir, 'metas.json');
+  async function wordProgress(dir, total) {
+    let all = {};
+    try { all = JSON.parse(await fs.readFile(goalsFile, 'utf8')); } catch { /* primeiro uso */ }
+    const day = new Date().toLocaleDateString('sv-SE');
+    const rec = all[dir];
+    if (!rec || rec.date !== day) { all[dir] = { date: day, start: total }; await writeAtomic(goalsFile, JSON.stringify(all)); }
+    return { words: total, today: Math.max(0, total - all[dir].start) };
+  }
+  // contexto do projeto para o Claude: obra inteira, ou só bíblia/planejamento, fichas e escaleta
   async function withSeries(args, full = true) {
     if (!args.path) return args;
     const dir = proj.projectOf(args.path);
@@ -260,13 +276,13 @@ export function createBackend({ secrets = null, mode = 'web', dirs = {} } = {}) 
     // ---- projetos (séries) ----
     async 'project.of'({ path: p }) { return proj.projectOf(p); },
     async 'project.open'({ dir }) { return openProject(dir); },
-    async 'project.create'({ name, episodes = 1 }) {
+    async 'project.create'({ name, episodes = 1, type = 'serie', author = '' }) {
       await fs.mkdir(library, { recursive: true });
-      const p = await proj.createProject(library, name, { episodes });
+      const p = await proj.createProject(library, name, { episodes, type, author });
       pushProjectMeta(p.dir);
       return openProject(p.dir);
     },
-    async 'project.adopt'({ dir }) { const p = await proj.adoptFolder(dir); pushProjectMeta(p.dir); return openProject(p.dir); },
+    async 'project.adopt'({ dir, type }) { const p = await proj.adoptFolder(dir, type); pushProjectMeta(p.dir); return openProject(p.dir); },
     async 'project.addEpisode'({ dir, title }) { const r = await proj.addEpisode(dir, title); pushProjectMeta(dir); return r; },
     async 'project.renameEpisode'({ dir, file, title }) {
       const r = await proj.renameEpisode(dir, file, title);
@@ -294,6 +310,41 @@ export function createBackend({ secrets = null, mode = 'web', dirs = {} } = {}) 
         out.push({ n: e.n, title: e.title, file: e.file, path: e.path, pages: st.pages, scenes: st.scenes.length, characters: st.characters, locations: st.locations });
       }
       return out;
+    },
+    async 'project.updateItem'({ dir, file, fields }) { await proj.updateItem(dir, file, fields); pushProjectMeta(dir); return { ok: true }; },
+    async 'project.updateMeta'({ dir, author, goal }) { await proj.updateMeta(dir, { author, goal }); pushProjectMeta(dir); return { ok: true }; },
+    async 'project.addCharacter'({ dir, name }) { return proj.addCharacter(dir, name); },
+    async 'project.words'({ dir }) {
+      const p = await proj.readProject(dir);
+      const chapters = [];
+      for (const e of p.episodes) chapters.push({ file: e.file, words: proj.countWords(await fs.readFile(e.path, 'utf8')) });
+      return { ...(await wordProgress(dir, chapters.reduce((n, c) => n + c.words, 0))), goal: p.goal, chapters };
+    },
+    // romance: palavras por capítulo e quantas vezes cada personagem (das fichas) é citado
+    async 'project.mentions'({ dir }) {
+      const p = await proj.readProject(dir);
+      const names = p.characters.map((c) => c.name);
+      const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const patterns = names.map((n) => {
+        const first = n.split(/\s+/)[0];
+        const alts = [n, ...(first.length >= 3 && first !== n ? [first] : [])].map(esc);
+        return new RegExp(`(?<![\\p{L}])(?:${alts.join('|')})(?![\\p{L}])`, 'gu');
+      });
+      const chapters = [];
+      for (const e of p.episodes) {
+        const t = await fs.readFile(e.path, 'utf8');
+        const mentions = {};
+        names.forEach((n, i) => { mentions[n] = (t.match(patterns[i]) || []).length; });
+        chapters.push({ n: e.n, file: e.file, words: proj.countWords(t), mentions });
+      }
+      return { chapters, characters: p.characters.map((c) => ({ name: c.name })) };
+    },
+    async 'project.exportBook'({ dir, format }) {
+      const book = await proj.bookContent(dir);
+      if (format === 'docx') return { mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', ext: 'docx', base64: (await toDOCX(book)).toString('base64'), name: book.title };
+      if (format === 'pdf') return { mime: 'application/pdf', ext: 'pdf', base64: (await toManuscriptPDF(book)).toString('base64'), name: book.title };
+      if (format === 'md') return { mime: 'text/markdown', ext: 'md', base64: Buffer.from(`# ${book.title}\n\n${book.chapters.map((c) => `## Capítulo ${c.n}${c.title && c.title !== `Capítulo ${c.n}` ? ` — ${c.title}` : ''}\n\n${c.body}`).join('\n\n')}\n`).toString('base64'), name: book.title };
+      throw new Error(`Formato desconhecido: ${format}`);
     },
     async 'project.exportPdf'({ dir }) {
       const s = await loadSettings();
@@ -354,11 +405,26 @@ export function createBackend({ secrets = null, mode = 'web', dirs = {} } = {}) 
     },
 
     async 'claude.analyze'(args, ctx) { const s = await loadSettings(); return claude.analyze(claudeCfg(s), { ...(await withSeries(args, args.scope !== 'scene')), paper: s.paper, lang: s.lang }, ctx); },
+    async 'claude.chapterCheck'(args, ctx) { const s = await loadSettings(); return claude.chapterCheck(claudeCfg(s), await withSeries(args), ctx); },
     async 'claude.grammar'(args, ctx) { const s = await loadSettings(); return claude.grammar(claudeCfg(s), args, ctx); },
     async 'claude.breakdown'(args, ctx) { const s = await loadSettings(); return claude.breakdown(claudeCfg(s), { ...(await withSeries(args, false)), paper: s.paper, lang: s.lang }, ctx); },
     async 'claude.schedule'(args, ctx) { const s = await loadSettings(); return claude.schedule(claudeCfg(s), { ...(await withSeries(args, false)), paper: s.paper, lang: s.lang }, ctx); },
     async 'claude.chat'(args, ctx) { const s = await loadSettings(); return claude.chat(claudeCfg(s), await withSeries(args), ctx); },
     async 'claude.edit'(args, ctx) { const s = await loadSettings(); return claude.edit(claudeCfg(s), await withSeries(args), ctx); },
+    // resumos dos capítulos alterados: o Claude usa resumos quando o livro fica grande demais
+    async 'claude.summarize'({ dir }, ctx) {
+      const s = await loadSettings();
+      const stale = await proj.staleSummaries(dir);
+      let done = 0;
+      for (const e of stale) {
+        if (ctx.signal.aborted) break;
+        ctx.emit({ type: 'progress', done, total: stale.length, title: e.title });
+        const r = await claude.summarize(claudeCfg(s), { text: e.text, title: e.title, n: e.n }, ctx);
+        await proj.updateItem(dir, e.file, { summary: r.text.trim(), summaryHash: e.hash });
+        done++;
+      }
+      return { updated: done, total: stale.length };
+    },
     async 'claude.compare'(args, ctx) { const s = await loadSettings(); return claude.compare(claudeCfg(s), await withSeries(args, false), ctx); },
     async 'claude.check'(args, ctx) { const s = await loadSettings(); return claude.check(claudeCfg(s), ctx); },
     async 'call.cancel'({ id }) { aborts.get(id)?.abort(); return { ok: true }; },

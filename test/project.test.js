@@ -68,7 +68,7 @@ test('tratamentos e contexto da série', async () => {
   const ctx = await proj.seriesContext(p.dir, { skipPath: pj.episodes[1].path });
   assert.match(ctx, /medo do escuro/);
   assert.match(ctx, /Versão dois/);
-  assert.match(ctx, /episodio numero="2" titulo="Dois" atual="sim">\(é o roteiro aberto/);
+  assert.match(ctx, /episodio numero="2" titulo="Dois" atual="sim">\(é o texto aberto/);
   assert.doesNotMatch(await proj.seriesContext(p.dir, { full: false }), /Versão dois/);
   const season = await proj.seasonFountain(p.dir);
   assert.match(season, /^Title: Série B/);
@@ -106,7 +106,7 @@ const data={summary:'ok',edits:[]}; process.stdout.write(JSON.stringify({type:'r
   fs.writeFileSync(pj.episodes[1].path, 'INT. FAROL - NOITE\n\nO faroleiro some.\n');
   await call('claude.edit', { path: pj.episodes[0].path, text: 'INT. CASA - DIA\n', instruction: 'teste' });
   const sent = fs.readFileSync(log, 'utf8');
-  assert.match(sent, /<projeto nome="Série D" episodios="2" episodio_atual="1">/);
+  assert.match(sent, /<projeto tipo="serie" nome="Série D" episodios="2" episodio_atual="1">/);
   assert.match(sent, /O faroleiro some/);
   assert.match(sent, /<biblia_da_serie>/);
   assert.match(sent, /<roteiro episodio_atual="sim">/);

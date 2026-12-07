@@ -1,6 +1,6 @@
 # Cena
 
-Editor de roteiro para cinema, minimalista, feito para Linux.
+Editor minimalista de **roteiros** (cinema, séries, teatro) e de **romances**, feito para Linux.
 
 - **Só a página, como vai ser impressa.** Sem barras nem menus. O editor mostra o roteiro já formatado: página de rosto centralizada, negrito, itálico e sublinhado sem asteriscos, números de cena nas margens e as quebras de página numeradas exatamente como no PDF. As marcações aparecem (esmaecidas) só na linha em que o cursor está. Todos os comandos ficam em `Ctrl+K`.
 - **Formato aberto.** Os roteiros são arquivos [Fountain](https://fountain.io) (`.fountain`), texto puro. Abrem em qualquer editor, no Beat, Highland, Slugline e afins, e funcionam bem com git.
@@ -11,8 +11,8 @@ Editor de roteiro para cinema, minimalista, feito para Linux.
   - correção automática ao digitar (`voce → você`, `nao → não`, maiúscula no início da frase);
   - formatação automática dos elementos (cabeçalhos, nomes, extensões `(V.O.)`/`(O.S.)`, transições) e o comando *Corrigir formatação do roteiro*;
   - gramática com o Claude (`Ctrl+Shift+G`) e, se você quiser, verificação contínua com o LanguageTool.
-- **Claude integrado, pela sua assinatura** (Pro/Max, via Claude Code — sem chave de API nem cobrança extra) ou por chave da API:
-  - **notas em tempo real** sobre a cena em que você está (estrutura, diálogo, ritmo, continuidade, português, formatação), alguns segundos depois que você para de digitar;
+- **Claude integrado, sempre sob demanda** (ele só lê o texto quando você pede), **pela sua assinatura** (Pro/Max, via Claude Code — sem chave de API nem cobrança extra) ou por chave da API:
+  - **notas sobre a cena** em que você está (estrutura, diálogo, ritmo, continuidade, português, formatação) com `Ctrl+Shift+N`;
   - **análise completa** do roteiro;
   - **listas de produção**: cenas, personagens e locações (calculadas na hora, sem IA) e a **decupagem** por cena feita pelo Claude (elenco, figuração, objetos, figurino, maquiagem, arte, veículos, animais, efeitos, som, dublês), exportável em CSV e PDF;
   - **plano de filmagem**: diárias agrupadas por locação, período e elenco, com oitavos de página calculados pela paginação real, exportável em CSV e PDF;
@@ -35,12 +35,36 @@ Minha Série/
 
 - **Criar:** `Ctrl+O` → *Novo projeto (série)*, ou *Abrir pasta como projeto…* para uma pasta que já tem seus `.fountain`.
 - **Barra lateral oculta:** `Ctrl+\` (ou o ☰ no canto) mostra os episódios com o número de páginas. Adicione, renomeie, reordene (os arquivos são renumerados, inclusive na página de rosto) e retire episódios.
-- **O Claude enxerga a obra inteira:** conversa, edição e análises recebem a bíblia e todos os episódios. Notas em tempo real usam só a bíblia, para poupar o limite da assinatura.
+- **O Claude enxerga a obra inteira:** conversa, edição e análises recebem a bíblia e todos os episódios.
 - **Analisar a temporada:** notas sobre continuidade entre episódios, arcos, ganchos, plantar e pagar e desvios da bíblia. Clicar numa nota abre o episódio certo no trecho citado.
 - **Tratamentos:** *Salvar tratamento* congela uma cópia de tudo. Em *Tratamentos…* você vê, restaura ou pede ao Claude **"O que mudou?"** entre o tratamento e a versão atual.
 - **Listas da temporada:** personagens × episódios (falas por episódio) e locações × episódios.
 - **PDF da temporada:** todos os episódios num só PDF, cada um começando numa página nova.
 - **Nuvem:** o projeto vai inteiro para uma subpasta com o nome dele, tratamentos incluídos.
+
+## Romances
+
+Um romance é outro tipo de projeto, com a mesma interface mínima: abriu um capítulo, a página vira página de prosa.
+
+```
+Meu Romance/
+├── cena.json          ordem dos capítulos e a ficha de cada um (sinopse, ponto de vista, situação)
+├── Planejamento.md    premissa, tema, narrador, mundo, estrutura, linha do tempo
+├── Personagens/       uma ficha .md por personagem (o que quer, o que precisa, o que esconde, arco, voz…)
+├── 01 - Título.md     capítulos em Markdown
+├── Tratamentos/  Arquivados/
+```
+
+- **Planeje antes de escrever:** `Ctrl+O` → *Novo romance* abre o Planejamento. Pela barra lateral (`Ctrl+\`) você cria as fichas de personagem e preenche a **Escaleta** (sinopse, ponto de vista e situação de cada capítulo: planejado, rascunho, revisado).
+- **Escreva capítulo a capítulo:** a ficha do capítulo fica no topo da página enquanto você escreve. Enter abre parágrafo novo com recuo; `- ` no começo do parágrafo e `--` viram travessão; aspas e apóstrofos ficam curvos; acentos e maiúsculas são corrigidos ao digitar.
+- **Palavras e meta diária:** a barra de status mostra as palavras do capítulo, o capítulo atual e quanto você escreveu hoje (com a meta, se definida em `Ctrl+K` → *Meta diária*).
+- **O Claude como editor, nunca como autor:**
+  - `Ctrl+Shift+N` → *Este capítulo*: diz se o capítulo cumpre a sinopse e aponta deslizes de ponto de vista, personagens fora da ficha, continuidade, ritmo;
+  - *Analisar o livro*: continuidade, arcos e pontas soltas no livro inteiro;
+  - revisão de português, conversa e edição sob pedido (com revisão de cada mudança), como no roteiro;
+  - em livros longos, o Claude usa **resumos dos capítulos** (`Ctrl+K` → *Atualizar resumos*) para não reler tudo a cada pedido.
+- **Listas:** escaleta com palavras por capítulo e personagens × capítulos (quantas vezes cada um aparece).
+- **Exportação em formato de manuscrito:** **.docx** e **PDF**, com página de rosto (autor e contagem de palavras), 12 pt, espaço duplo, recuo, cada capítulo numa página nova e cabeçalho *sobrenome / TÍTULO / página*. Também em Markdown.
 
 ## Instalar e rodar
 
@@ -88,7 +112,7 @@ Abra o endereço que aparece no terminal (o link já inclui uma chave de acesso;
   claude
   ```
 
-  Dentro dele, use `/login` se pedir e depois saia com `/exit`. No Cena, `Ctrl+,` → Claude → **Testar o Claude**. O uso conta nos limites do seu plano. A análise em tempo real faz uma chamada a cada pausa em que a cena mudou; desligue em *Tempo real* se quiser poupar o limite.
+  Dentro dele, use `/login` se pedir e depois saia com `/exit`. No Cena, `Ctrl+,` → Claude → **Testar o Claude**. O uso conta nos limites do seu plano; como o Claude só trabalha quando você pede, você controla o consumo.
 - **Claude pela API** (alternativa): escolha *Chave da API* e cole a chave (crie em console.anthropic.com). Cobrança por uso, separada da assinatura. No app desktop a chave fica criptografada pelo chaveiro do sistema.
 - **Nuvem / Nextcloud**: endereço WebDAV da pasta, por exemplo `https://nuvem.exemplo.com/remote.php/dav/files/SEU_USUARIO/Roteiros/`, seu usuário e uma *senha de aplicativo*. Use *Testar conexão*.
 - **Nuvem / pasta sincronizada**: escolha a pasta do Dropbox, Google Drive (Insync, `rclone mount`) etc. O Cena grava uma cópia a cada alteração e o cliente da nuvem envia.
@@ -103,7 +127,8 @@ Abra o endereço que aparece no terminal (o link já inclui uma chave de acesso;
 | `Enter` | segue o fluxo: personagem → fala → ação; cena → ação; transição → cena |
 | `Shift+Enter` | quebra de linha simples |
 | `Ctrl+B` / `Ctrl+I` / `Ctrl+U` | negrito / itálico / sublinhado |
-| `Ctrl+Shift+E` | pedir ao Claude para editar a seleção ou a cena |
+| `Ctrl+Shift+E` | pedir ao Claude para editar a seleção, a cena ou o capítulo |
+| `Ctrl+Shift+N` | notas do Claude sobre esta cena ou este capítulo |
 | `Ctrl+K` | todos os comandos |
 | `Ctrl+\` | episódios do projeto (barra lateral) |
 | `Ctrl+G` | ir para cena |

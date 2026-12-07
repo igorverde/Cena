@@ -1,13 +1,14 @@
-// Integração com o Claude (API da Anthropic): análise em tempo real,
-// revisão gramatical, listas de produção (decupagem), plano de filmagem e conversa.
+// Integração com o Claude (sempre sob demanda do autor): notas, revisão gramatical,
+// listas de produção, plano de filmagem, conversa, edição com revisão e, no romance,
+// conferência do capítulo contra o planejamento e análise do livro.
 import Anthropic from '@anthropic-ai/sdk';
 import { stats, sceneTable } from '../core/stats.js';
 import { runCLI, findClaude, CLIError } from './claude-cli.js';
 
 export const DEFAULT_MODEL = 'claude-opus-5-5';
 
-const SYSTEM = `Você é o assistente de roteiro integrado ao Cena, um editor de roteiros para cinema.
-O roteiro está no formato Fountain (texto puro): cabeçalhos de cena começam com INT./EXT.,
+const SYSTEM = `Você é o assistente integrado ao Cena, um editor de roteiros e de romances.
+Roteiros estão no formato Fountain (texto puro): cabeçalhos de cena começam com INT./EXT.,
 nomes de personagem ficam em maiúsculas numa linha própria seguidos da fala, parentéticos
 vêm entre parênteses, transições terminam com "PARA:" ou "TO:", [[notas]] e /* trechos */ não
 são impressos.
@@ -20,7 +21,14 @@ Seu papel é o de um consultor de roteiro e de um primeiro assistente de direç�
 
 Quando houver um <projeto>, o roteiro faz parte de uma obra seriada: a <biblia_da_serie> é o cânone
 (personagens, arcos, regras do mundo) e os outros <episodio> são o resto da temporada. Use-os para
-continuidade entre episódios, arcos, ganchos, plantar e pagar, e para manter vozes consistentes.`;
+continuidade entre episódios, arcos, ganchos, plantar e pagar, e para manter vozes consistentes.
+
+Quando o <projeto> for do tipo "romance", o texto é prosa em Markdown (parágrafos separados por linha
+em branco, diálogos com travessão, *itálico*). O <planejamento>, as fichas em <personagens> e a
+<escaleta> (com a ficha de cada capítulo: sinopse, ponto de vista, situação) são o plano do autor.
+No romance você trabalha como editor de texto e leitor crítico: aponta, explica e sugere; não escreve
+capítulos nem trechos novos por conta própria. Só altere ou escreva texto quando o autor pedir isso
+explicitamente numa edição.`;
 
 const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
 
@@ -125,7 +133,7 @@ const arr = (items) => ({ type: 'array', items });
 const obj = (properties) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
 
 // ---------------------------------------------------------------------------
-// Análise (em tempo real: cena atual; completa: roteiro inteiro)
+// Análise sob demanda (cena atual, roteiro inteiro, temporada ou livro)
 
 const NOTE_KINDS = ['estrutura', 'personagem', 'dialogo', 'ritmo', 'continuidade', 'formatacao', 'gramatica', 'producao'];
 const analysisSchema = obj({
@@ -154,6 +162,14 @@ Devolva no máximo 5 notas, só as que realmente importam (problemas de lógica,
 diálogo expositivo ou fora da voz do personagem, ritmo, formatação Fountain incorreta, erros de português).
 Em "quote" copie literalmente um trecho curto (até 80 caracteres) da cena ao qual a nota se refere.
 "summary" é uma frase sobre o que a cena faz pela história.`
+    : scope === 'book' ? `Leia o ROMANCE inteiro como um editor de livro experiente. Use o planejamento, as fichas de personagem,
+a escaleta e todos os capítulos (o texto aberto no editor é o capítulo marcado como atual). Aponte: incoerências de
+continuidade (fatos, datas, idades, aparência, objetos, quem sabe o quê em cada momento), deslizes de ponto de vista e de
+tempo verbal, personagens que agem contra a ficha sem motivo, arcos que somem ou não se resolvem, pontas soltas, ritmo
+(capítulos que se arrastam ou correm), repetições e desvios do planejamento. Não reescreva o texto.
+Devolva até 25 notas ordenadas pela importância. Em "episode" ponha o número do capítulo, em "scene" deixe vazio,
+e em "quote" um trecho curto (até 80 caracteres) copiado literalmente desse capítulo.
+"summary" é um parágrafo sobre o livro: o que funciona, o arco geral e o principal problema.`
     : scope === 'series' ? `Analise a OBRA SERIADA como um todo, como um showrunner experiente. Use a bíblia e todos os episódios
 (o roteiro aberto no editor é o episódio marcado como atual). Aponte: furos de continuidade entre episódios (fatos, datas,
 objetos, quem sabe o quê), personagens que mudam de voz ou de motivação sem razão, arcos que somem ou não se pagam,
@@ -187,12 +203,13 @@ const grammarSchema = obj({
   })),
 });
 
-export async function grammar(cfg, { passage }, ctx) {
+export async function grammar(cfg, { passage, kind = 'roteiro' }, ctx) {
+  const prose = kind === 'prosa';
   return run({
     cfg,
-    content: [{ type: 'text', text: `Revise a ortografia, a gramática, a concordância, a acentuação e a pontuação do trecho de roteiro abaixo.
-Não reescreva o estilo: falas podem ser coloquiais de propósito ("tá", "pra", "cê"); corrija só erros reais.
-Nomes de personagem em maiúsculas, cabeçalhos de cena e sintaxe Fountain não devem ser alterados.
+    content: [{ type: 'text', text: `Revise a ortografia, a gramática, a concordância, a acentuação e a pontuação do trecho de ${prose ? 'romance' : 'roteiro'} abaixo.
+Não reescreva o estilo: ${prose ? 'diálogos e narração podem ser coloquiais de propósito' : 'falas podem ser coloquiais de propósito ("tá", "pra", "cê")'}; corrija só erros reais.
+${prose ? 'Respeite o travessão nos diálogos (—), as marcações Markdown (*itálico*, **negrito**, # títulos) e a divisão em parágrafos.' : 'Nomes de personagem em maiúsculas, cabeçalhos de cena e sintaxe Fountain não devem ser alterados.'}
 Para cada erro, "original" deve ser um trecho copiado literalmente (com algumas palavras ao redor, para ser único)
 e "replacement" o mesmo trecho corrigido.
 
@@ -332,7 +349,10 @@ const editSchema = obj({
   edits: arr(obj({ original: str, replacement: str, reason: str })),
 });
 
-export async function edit(cfg, { text, series, scopeText, scopeLabel, instruction, history = [] }, ctx) {
+export async function edit(cfg, { text, series, scopeText, scopeLabel, instruction, history = [], kind = 'roteiro' }, ctx) {
+  const formatRule = kind === 'prosa'
+    ? 'em prosa Markdown (parágrafos separados por uma linha em branco, diálogos com travessão —, *itálico* para ênfase), no estilo e na voz do autor'
+    : 'em Fountain válido (cabeçalhos INT./EXT. em maiúsculas, personagem em maiúsculas numa linha seguido da fala, linha em branco entre blocos)';
   const whole = !scopeText || scopeText === text;
   const convo = history.length
     ? `\n<conversa_anterior>\n${history.map((m) => `${m.role === 'user' ? 'AUTOR' : 'VOCÊ'}: ${m.content}`).join('\n\n')}\n</conversa_anterior>\n`
@@ -345,7 +365,7 @@ ${instruction}
 ${whole ? '' : `\n<trecho_a_editar>\n${scopeText}\n</trecho_a_editar>\n`}
 Faça a alteração pedida e devolva-a como uma lista de substituições ("edits"):
 - "original": trecho copiado LITERALMENTE do ${whole ? 'roteiro' : 'trecho a editar'} (mesmos caracteres, espaços, quebras de linha e marcações), longo o bastante para ser único;
-- "replacement": o texto novo que entra no lugar dele, em Fountain válido (cabeçalhos INT./EXT. em maiúsculas, personagem em maiúsculas numa linha seguido da fala, linha em branco entre blocos);
+- "replacement": o texto novo que entra no lugar dele, ${formatRule};
 - para INSERIR texto novo, use como "original" a linha logo antes do ponto de inserção e repita-a no começo de "replacement";
 - para APAGAR, use "replacement" vazio;
 - prefira várias substituições pequenas e precisas a reescrever trechos grandes que não mudam; liste-as na ordem em que aparecem no texto, sem sobreposição;
@@ -359,6 +379,47 @@ Se o pedido for só uma pergunta e não pedir mudança, responda em "summary" e 
     effort: whole ? 'high' : 'medium',
     maxTokens: 64000,
     onText: ctx.emit ? (t) => ctx.emit({ type: 'progress', chars: t.length }) : undefined,
+    signal: ctx.signal,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Romance: o capítulo cumpre o que foi planejado? e resumos dos capítulos
+
+export async function chapterCheck(cfg, { text, series }, ctx) {
+  return run({
+    cfg,
+    content: [...docBlocks(text, series), { type: 'text', text: `O autor quer saber se o capítulo aberto no editor (marcado como atual na escaleta) funciona.
+Compare-o com a ficha do capítulo na escaleta (sinopse e ponto de vista), com o planejamento e com as fichas dos
+personagens, e leia-o à luz dos capítulos anteriores. Como editor, aponte:
+- o que a sinopse prometia e o capítulo não entrega (ou entrega de outro jeito);
+- deslizes de ponto de vista ou de tempo verbal;
+- personagens que agem, falam ou aparecem de forma incoerente com a ficha ou com capítulos anteriores;
+- continuidade (fatos, datas, objetos, quem sabe o quê);
+- problemas de ritmo, clareza ou repetição.
+Não reescreva o texto: aponte e sugira. Devolva no máximo 10 notas, só as que importam. Em "quote" copie literalmente um
+trecho curto (até 80 caracteres) DESTE capítulo; em "episode" deixe vazio, em "scene" deixe vazio.
+"summary": em duas ou três frases, se o capítulo cumpre o planejado e o que mais pede atenção.` }],
+    schema: analysisSchema,
+    effort: 'medium',
+    maxTokens: 16000,
+    signal: ctx.signal,
+  });
+}
+
+export async function summarize(cfg, { text, title, n }, ctx) {
+  return run({
+    cfg,
+    content: [{ type: 'text', text: `Resuma o capítulo ${n} ("${title}") deste romance em 120 a 200 palavras, em prosa corrida, no presente:
+o que acontece, quem aparece, o que cada personagem descobre ou decide, e com que gancho termina.
+Inclua fatos concretos úteis para checar continuidade depois (datas, lugares, objetos, ferimentos, segredos revelados).
+Não avalie o texto. Responda só com o resumo.
+
+<capitulo>
+${text}
+</capitulo>` }],
+    effort: 'low',
+    maxTokens: 2000,
     signal: ctx.signal,
   });
 }

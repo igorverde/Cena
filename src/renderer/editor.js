@@ -19,6 +19,7 @@ import { inlineMarkup, elementMarkers, titleKey } from '../core/markup.js';
 
 // modo 'plain' (bíblia da série, .md): texto corrido, sem elementos de roteiro
 function classify(text) {
+  if (editorConfig.mode === 'prose') return text.split('\n').map((l) => (/^#{1,6}\s/.test(l) ? 'mdh' : l.trim() ? 'prose' : 'empty'));
   if (editorConfig.mode === 'plain') return text.split('\n').map((l) => (/^#{1,6}\s/.test(l) ? 'mdh' : l.trim() ? 'plain' : 'empty'));
   return classifyLines(text);
 }
@@ -301,7 +302,7 @@ async function lintSource(view) {
   }
 
   // avisos de formatação (exceto na linha em edição)
-  for (const w of editorConfig.mode === 'plain' ? [] : formatWarnings(doc.toString())) {
+  for (const w of editorConfig.mode !== 'script' ? [] : formatWarnings(doc.toString())) {
     const ln = w.line + 1;
     if (ln === cursorLine || ln > doc.lines) continue;
     const line = doc.line(ln);
@@ -344,10 +345,28 @@ async function lintSource(view) {
 
 function autocorrectInput(view, from, to, text) {
   if (view.composing || from !== to) return false;
+  // prosa: a aspa vira aspa curva, e a palavra antes dela ainda passa pela correção
+  if (editorConfig.mode === 'prose' && (editorConfig.settings.autocorrect || {}).typography !== false && (text === '"' || text === "'")) {
+    const line = view.state.doc.lineAt(from);
+    const prev = line.text.slice(0, from - line.from).slice(-1);
+    const curly = text === '"' ? (!prev || /[\s(\[{—–-]/.test(prev) ? '“' : '”')
+      : (prev && /[\p{L}\p{N}]/u.test(prev) ? '’' : (!prev || /[\s(\[{“—]/.test(prev) ? '‘' : '’'));
+    if (curly === '”' && autocorrectCore(view, from, to, curly)) return true;
+    view.dispatch({ changes: { from, to, insert: curly }, selection: { anchor: from + curly.length }, userEvent: 'input.type' });
+    return true;
+  }
+  return autocorrectCore(view, from, to, text);
+}
+
+function autocorrectCore(view, from, to, text) {
   const { state } = view;
   const line = state.doc.lineAt(from);
   const t = lineType(state, line.number);
   const cfg = editorConfig.settings.autocorrect || {};
+  if (editorConfig.mode === 'prose' && cfg.typography !== false) {
+    const r = proseTypography(view, from, text, line);
+    if (r) return true;
+  }
   // linhas de personagem, cena e transição são sempre em maiúsculas
   const pend = state.field(pendingField);
   const explicit = pend && pend.pos === line.from && ['character', 'scene', 'transition'].includes(pend.type) && t === pend.type;
@@ -359,7 +378,7 @@ function autocorrectInput(view, from, to, text) {
       return true;
     }
   }
-  if (!['action', 'dialogue', 'parenthetical', 'plain'].includes(t)) return false;
+  if (!['action', 'dialogue', 'parenthetical', 'plain', 'prose'].includes(t)) return false;
   if (!/^[\s,.;:!?)"”…]$/.test(text)) return false;
   const before = line.text.slice(0, from - line.from);
   const m = before.match(/([\p{L}\p{M}]+)$/u);
@@ -413,8 +432,67 @@ function fixLineChange(state, line, fixed) {
   return [{ from: line.from + lead, to: line.to, insert: fixed }];
 }
 
+// ---------------------------------------------------------------------------
+// Prosa (romance): convenções tipográficas do português
+
+/** Travessão, aspas curvas e apóstrofo ao digitar. Retorna true se tratou a digitação. */
+function proseTypography(view, from, text, line) {
+  const before = line.text.slice(0, from - line.from);
+  const prev = before.slice(-1);
+  const put = (a, b, insert) => { view.dispatch({ changes: { from: a, to: b, insert }, selection: { anchor: a + insert.length }, userEvent: 'input.type' }); return true; };
+  if (text === '-' && prev === '-') return put(from - 1, from, '—');                    // -- → —
+  if (text === ' ' && /^\s*-$/.test(before)) return put(from - 1, from, '— ');           // "- " no início = fala
+  return false;
+}
+
+/** Enter na prosa: novo parágrafo (linha em branco entre parágrafos, como no Markdown). */
+function proseEnter(view) {
+  const { state } = view;
+  const sel = state.selection.main;
+  const line = state.doc.lineAt(sel.head);
+  if (!line.text.trim()) return false; // em linha vazia, quebra simples
+  view.dispatch(state.replaceSelection('\n\n'), { scrollIntoView: true, userEvent: 'input' });
+  return true;
+}
+
+// Ficha do capítulo no topo da página (romance): número, ponto de vista, situação e sinopse
+const setCard = StateEffect.define();
+class CardWidget extends WidgetType {
+  constructor(card) { super(); this.card = card; }
+  eq(o) { return JSON.stringify(o.card) === JSON.stringify(this.card); }
+  toDOM() {
+    const c = this.card;
+    const d = document.createElement('div');
+    d.className = 'cm-card';
+    d.title = 'Ficha do capítulo: clique para editar';
+    const meta = document.createElement('div');
+    meta.className = 'card-meta';
+    meta.textContent = [`Capítulo ${c.n}`, c.pov ? `ponto de vista: ${c.pov}` : null, c.status || null].filter(Boolean).join('  ·  ');
+    d.append(meta);
+    const syn = document.createElement('div');
+    syn.className = 'card-syn';
+    syn.textContent = c.synopsis || 'Sem sinopse. Clique para planejar este capítulo.';
+    if (!c.synopsis) syn.classList.add('empty');
+    d.append(syn);
+    d.onmousedown = (e) => { e.preventDefault(); editorConfig.onCardClick?.(c); };
+    return d;
+  }
+  get estimatedHeight() { return 70; }
+  ignoreEvent() { return true; }
+}
+const cardField = StateField.define({
+  create: () => Decoration.none,
+  update(v, tr) {
+    for (const e of tr.effects) if (e.is(setCard)) return e.value ? Decoration.set([Decoration.widget({ widget: new CardWidget(e.value), block: true, side: -1 }).range(0)]) : Decoration.none;
+    return tr.docChanged ? v.map(tr.changes) : v;
+  },
+  provide: (f) => EditorView.decorations.from(f),
+});
+export function setChapterCard(view, card) { view.dispatch({ effects: setCard.of(card) }); }
+
 function screenplayEnter(view) {
   if (completionStatus(view.state) === 'active') return acceptCompletion(view);
+  if (editorConfig.mode === 'prose') return proseEnter(view);
   const { state } = view;
   const sel = state.selection.main;
   if (!sel.empty) return false;
@@ -452,6 +530,7 @@ function screenplayEnter(view) {
 const CYCLE = ['action', 'character', 'scene', 'transition'];
 
 function screenplayTab(view, dir = 1) {
+  if (editorConfig.mode === 'prose') return true; // na prosa o recuo é automático; Tab não insere espaços
   if (editorConfig.mode === 'plain') { if (dir > 0) view.dispatch(view.state.replaceSelection('  ')); return true; }
   if (completionStatus(view.state) === 'active') return acceptCompletion(view);
   const { state } = view;
@@ -496,7 +575,7 @@ function screenplayTab(view, dir = 1) {
 // Autocompletar: personagens, locações, períodos e transições
 
 function completions(ctx) {
-  if (editorConfig.mode === 'plain') return null;
+  if (editorConfig.mode !== 'script') return null;
   const { state, pos } = ctx;
   const line = state.doc.lineAt(pos);
   const t = lineType(state, line.number);
@@ -673,7 +752,7 @@ export function createEditor(parent, { doc = '', onChange, onSelection, onUpdate
   const state = EditorState.create({
     doc,
     extensions: [
-      typesField, pendingField, claudeDiagsField, sceneNumField, pagesField, suggestionsField,
+      typesField, pendingField, claudeDiagsField, sceneNumField, pagesField, suggestionsField, cardField,
       lineDecorations,
       history(),
       drawSelection(),
