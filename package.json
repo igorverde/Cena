@@ -1,6 +1,6 @@
 {
   "name": "cena",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "description": "Cena — editor minimalista de roteiros e romances para Linux, com formatos abertos, nuvem e Claude",
   "type": "module",
   "main": "src/main/main.js",
@@ -14,8 +14,8 @@
     "start": "npm run build && electron .",
     "web": "npm run build && node src/server/web.js",
     "test": "node --test test/*.test.js",
-    "dist": "npm run build && electron-builder --linux AppImage deb",
-    "dist:mac": "npm run build && electron-builder --mac dir --x64 --arm64 && bash scripts/mac-dmg.sh",
+    "dist": "npm run build && electron-builder --linux AppImage deb --publish never",
+    "dist:mac": "npm run build && electron-builder --mac dir --x64 --arm64 --publish never && bash scripts/mac-dmg.sh",
     "build:android": "node scripts/build-android.js",
     "android:apk": "npm run build:android && npx cap sync android && cd android && ./gradlew assembleDebug"
   },
