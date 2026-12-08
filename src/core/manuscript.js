@@ -84,6 +84,7 @@ export async function toDOCX(book) {
       children,
     }],
   });
+  if (typeof window !== 'undefined') return Buffer.from(await (await Packer.toBlob(doc)).arrayBuffer());
   return Packer.toBuffer(doc);
 }
 

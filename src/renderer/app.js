@@ -33,6 +33,8 @@ const app = {
 
 async function init() {
   app.info = await call('app.info');
+  app.noClaude = app.info.claude === false; // no tablet, o Cena roda sem o Claude
+  document.body.classList.toggle('no-claude', app.noClaude);
   app.settings = await call('settings.get');
   applyTheme();
   document.body.classList.toggle('web', platform.mode === 'web');
@@ -48,6 +50,7 @@ async function init() {
     getDoc: () => ({ ...app.doc, text: app.view.state.doc.toString(), project: app.project, plain: editorConfig.mode === 'plain', prose: editorConfig.mode === 'prose' }),
     openPath: (p) => openPath(p),
     getSettings: () => app.settings,
+    claudeEnabled: !app.noClaude,
     onStatus: (s) => { app.claudeStatus = s; updateStatus(); },
     openEpisode: async (n) => { const e = app.project?.episodes.find((x) => String(x.n) === String(n)); if (e && e.path !== app.doc.path) await openPath(e.path); return !!e; },
     flush: () => flushAll(),
@@ -60,7 +63,7 @@ async function init() {
     onChanged: () => reloadProject(),
     actions: {
       beforeFileChange: () => flushAll(),
-      analyzeSeries: () => { togglePanel('notas', true); app.project?.type === 'romance' ? app.panel.analyzeBook() : app.panel.analyzeSeries(); },
+      analyzeSeries: app.noClaude ? null : () => { togglePanel('notas', true); app.project?.type === 'romance' ? app.panel.analyzeBook() : app.panel.analyzeSeries(); },
       outline: () => showOutline(),
       exportBook: (f) => exportBook(f),
       saveDraft: saveProjectDraft,
@@ -338,7 +341,7 @@ async function showDrafts() {
     out.replaceChildren(
       h('div', { class: 'row' },
         h('b', {}, f.replace(/\.(fountain|md)$/i, '')), h('span', { class: 'muted small' }, ` em ${d.name}`), h('span', { class: 'grow' }),
-        f === curFile ? h('button', { onclick: () => compareDraft(chosen) }, 'O que mudou? (Claude)') : null,
+        f === curFile && !app.noClaude ? h('button', { onclick: () => compareDraft(chosen) }, 'O que mudou? (Claude)') : null,
         f === curFile ? h('button', { onclick: async () => { m.close(); await saveNow({ snapshot: true }); setDoc(app.view, chosen.text); await saveNow({ snapshot: true }); toast('Versão do tratamento restaurada. A anterior está no histórico (Ctrl+K → Histórico).'); } }, 'Restaurar') : null),
       h('pre', { class: 'preview' }, chosen.text.slice(0, 8000)));
   };
@@ -804,7 +807,11 @@ const COMMANDS = () => [
 ];
 
 // Paleta de comandos minimalista
-function palette(items = COMMANDS(), placeholderText = 'Comando…') {
+const availableCommands = () => COMMANDS()
+  .filter((c) => !(app.noClaude && /^Claude/.test(c.label)))
+  .map((c) => (app.noClaude && c.label === 'Painel do Claude' ? { ...c, label: 'Listas (cenas, personagens, locações)' } : c));
+
+function palette(items = availableCommands(), placeholderText = 'Comando…') {
   document.querySelector('.palette-back')?.remove();
   const input = h('input', { type: 'text', placeholder: placeholderText, 'aria-label': 'Comando' });
   const list = h('ul', {});
@@ -900,7 +907,7 @@ function openSettings() {
       txt('Servidor LanguageTool', 'languagetool.url', { placeholder: 'http://localhost:8081/v2/check' }),
       h('p', { class: 'muted small' }, 'O servidor público recebe o texto do roteiro. Para manter tudo local: docker run -p 8081:8010 erikvl87/languagetool. Revisões com o Claude estão sempre disponíveis pelo Ctrl+Shift+G.'),
       s.userWords.length ? h('p', { class: 'muted small' }, `Dicionário pessoal: ${s.userWords.length} palavra(s).`) : null),
-    h('section', {}, h('h3', {}, 'Claude'),
+    app.noClaude ? null : h('section', {}, h('h3', {}, 'Claude'),
       sel('Usar o Claude por', 'claude.provider', [['subscription', 'Minha assinatura (Claude Code)'], ['api', 'Chave da API (cobrança por uso)']]),
       claudeBox,
       sel('Modelo', 'claude.model', DEFAULT_MODEL_LIST),
@@ -933,16 +940,21 @@ function openSettings() {
 // ---------------------------------------------------------------------------
 // Atalhos globais
 
+function claudeOnly(fn) {
+  if (app.noClaude) { toast('O Claude fica no computador: os textos chegam lá pela nuvem.'); return; }
+  fn();
+}
+
 function bindKeys() {
   const map = {
     'ctrl+k': () => palette(), 'ctrl+shift+p': () => palette(),
     'ctrl+n': () => newDoc(), 'ctrl+o': openDialog, 'ctrl+shift+s': saveCopyAs,
     'ctrl+s': async () => { await saveNow({ snapshot: true }); await pushCloud(); toast('Salvo. (O Cena salva sozinho — não precisa de Ctrl+S.)', { ms: 1800 }); },
     'ctrl+e': () => exportAs('pdf'), 'ctrl+g': goToScene, 'ctrl+j': () => togglePanel(),
-    'ctrl+shift+l': () => { document.body.classList.add('panel-open'); app.panel.focusChat(); },
-    'ctrl+shift+g': () => app.panel.grammar('scene'), 'ctrl+shift+i': fixAllFormatting,
-    'ctrl+shift+e': () => app.panel.editPrompt('auto'),
-    'ctrl+shift+n': () => { togglePanel('notas', true); app.panel.notesNow(); },
+    'ctrl+shift+l': () => claudeOnly(() => { document.body.classList.add('panel-open'); app.panel.focusChat(); }),
+    'ctrl+shift+g': () => claudeOnly(() => app.panel.grammar('scene')), 'ctrl+shift+i': fixAllFormatting,
+    'ctrl+shift+e': () => claudeOnly(() => app.panel.editPrompt('auto')),
+    'ctrl+shift+n': () => claudeOnly(() => { togglePanel('notas', true); app.panel.notesNow(); }),
     'ctrl+,': openSettings, 'f1': showHelp, 'ctrl+shift+f11': toggleFocus, 'ctrl+\\': toggleSidebar,
     'f11': () => (platform.mode === 'desktop' ? call('window.fullscreen') : document.documentElement.requestFullscreen?.()),
   };

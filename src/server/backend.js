@@ -165,7 +165,7 @@ export function createBackend({ secrets = null, mode = 'web', dirs = {} } = {}) 
 
   const handlers = {
     async 'app.info'() {
-      return { mode, version: pkg.version, library, platform: process.platform, envKey: !!process.env.ANTHROPIC_API_KEY };
+      return { mode, version: pkg.version, library, claude: mode !== 'android', platform: process.platform, envKey: !!process.env.ANTHROPIC_API_KEY };
     },
     async 'settings.get'() { return masked(await loadSettings()); },
     async 'settings.set'({ patch }) {

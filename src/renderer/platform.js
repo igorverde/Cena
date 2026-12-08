@@ -46,6 +46,7 @@ export const call = (name, args, onEvent, id) => platform.call(name, args, onEve
 /** Salva bytes: diálogo nativo no desktop, download no navegador. */
 export async function saveBytes(name, base64, ext, mime) {
   if (platform.mode === 'desktop') return call('dialog.saveBytes', { name, base64, ext });
+  if (platform.saveBytes) { const r = await platform.saveBytes(name, base64, ext, mime); if (r) return r; }
   const bin = atob(base64);
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);

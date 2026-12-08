@@ -98,6 +98,23 @@ npm run web
 
 Abra o endereço que aparece no terminal (o link já inclui uma chave de acesso; o servidor só escuta em `127.0.0.1`).
 
+## Tablet Android
+
+O Cena também roda em tablets Android, pensado para uso com teclado físico: Tab, Enter e os atalhos funcionam como no computador.
+
+- **Instalar:** baixe o `Cena-<versão>-android.apk` da página Releases (ou do artefato *Cena-Android* do GitHub Actions) e abra no tablet. O Android pede para permitir a instalação de apps do navegador ou do gerenciador de arquivos.
+- **Tem tudo, menos o Claude:** roteiro, série, romance, ortografia, correções ao digitar, histórico, tratamentos e exportações (PDF, FDX, Fountain, manuscrito .docx e PDF). As exportações vão para `Documentos/Cena/Exportados` e podem ser enviadas direto a outro app.
+- **Os textos ficam em `Documentos/Cena`**, no mesmo formato aberto do computador.
+- **Sincronizar com o computador:**
+  - **WebDAV/Nextcloud** (recomendado): configure em `Ctrl+,` → Nuvem, igual ao computador;
+  - **Syncthing** ou outro app que sincroniza pastas: aponte para `Documentos/Cena`. Para o Cena enxergar arquivos que chegam por outro app (Android 11 ou mais novo), ative em *Configurações do Android → Apps → Cena → Acesso a todos os arquivos*.
+
+Para montar o APK localmente (precisa de Node.js 24, Java 21 e Android SDK):
+
+```bash
+npm run android:apk
+```
+
 ## Configurar
 
 `Ctrl+,` abre as configurações.

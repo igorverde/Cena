@@ -32,7 +32,7 @@ function collect(doc) {
 function setupFonts(doc, font) {
   const files = font === 'courier' ? null : fontFiles();
   if (files) {
-    for (const [k, p] of Object.entries(files)) doc.registerFont(k, p);
+    for (const [k, p] of Object.entries(files)) doc.registerFont(k, fs.readFileSync(p));
     return { R: 'R', B: 'B', I: 'I', BI: 'BI' };
   }
   return { R: 'Courier', B: 'Courier-Bold', I: 'Courier-Oblique', BI: 'Courier-BoldOblique' };

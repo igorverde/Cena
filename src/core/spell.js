@@ -203,7 +203,12 @@ export class Speller {
   autocorrect(word) {
     if (this.correct(word)) return null;
     const w = word.toLocaleLowerCase('pt-BR');
-    const alts = this._mapVariants(w, 3).filter((v) => this._lookup(v));
+    let alts = this._mapVariants(w, 3).filter((v) => this._lookup(v));
+    // "pao", "mae", "irmaos", "coracoes": sem acento, o final nasal quase sempre pede til
+    if (alts.length > 1 && /(ao|ae|oe)s?$/.test(w)) {
+      const nasal = alts.filter((v) => /(ão|ãe|õe)s?$/.test(v));
+      if (nasal.length === 1) alts = nasal;
+    }
     if (alts.length !== 1) return null;
     const a = alts[0];
     if (word === word.toLocaleUpperCase('pt-BR') && word.length > 1) return a.toLocaleUpperCase('pt-BR');

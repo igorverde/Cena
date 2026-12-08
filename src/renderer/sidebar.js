@@ -39,7 +39,7 @@ export function createSidebar({ root, getProject, getCurrentPath, onOpen, onChan
       h('div', { class: 'grow' }),
       h('p', { class: 'muted small' }, `${p.episodes.length} ${p.episodes.length === 1 ? unit[0] : unit[1]} · ${romance ? `${total.toLocaleString('pt-BR')} palavras` : `${total} páginas`}`),
       h('div', { class: 'side-actions' },
-        h('button', { onclick: actions.analyzeSeries, title: romance ? 'Notas do Claude sobre continuidade, arcos e pontas soltas no livro' : 'Notas do Claude sobre continuidade e arcos da temporada' }, romance ? 'Analisar o livro' : 'Analisar a temporada'),
+        actions.analyzeSeries && h('button', { onclick: actions.analyzeSeries, title: romance ? 'Notas do Claude sobre continuidade, arcos e pontas soltas no livro' : 'Notas do Claude sobre continuidade e arcos da temporada' }, romance ? 'Analisar o livro' : 'Analisar a temporada'),
         h('button', { onclick: actions.saveDraft, title: 'Congela uma cópia de todos os textos' }, 'Salvar tratamento'),
         h('button', { onclick: actions.drafts }, 'Tratamentos…'),
         romance ? h('button', { onclick: () => actions.exportBook('docx') }, 'Manuscrito .docx') : null,

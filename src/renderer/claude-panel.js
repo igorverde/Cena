@@ -15,7 +15,7 @@ const BD_CATS = [
   ['sound', 'Som e música'], ['stunts', 'Dublês'],
 ];
 
-export function createClaudePanel({ root, getView, getDoc, getSettings, onStatus, openEpisode, flush, openPath: openPathCb }) {
+export function createClaudePanel({ root, getView, getDoc, getSettings, onStatus, openEpisode, flush, openPath: openPathCb, claudeEnabled = true }) {
   const state = {
     tab: 'notas',
     notes: [], summary: '', notesFor: null, analyzing: false, lastSceneHash: null, lastEdit: 0,
@@ -281,7 +281,7 @@ export function createClaudePanel({ root, getView, getDoc, getSettings, onStatus
     if (listView.startsWith('serie:') && !getDoc().project) listView = 'cenas';
     const sel = h('select', { onchange: (e) => { listView = e.target.value; render(); } }, views.map(([v, l]) => h('option', { value: v, selected: v === listView }, l)));
     const head = h('div', { class: 'row' }, sel, h('span', { class: 'grow' }),
-      state.busy.breakdown ? h('button', { onclick: () => cancel('breakdown') }, 'Cancelar') : h('button', { onclick: makeBreakdown, title: 'Elenco, objetos, figurino, efeitos… por cena' }, state.breakdown ? 'Refazer decupagem' : 'Decupar com Claude'));
+      !claudeEnabled ? null : state.busy.breakdown ? h('button', { onclick: () => cancel('breakdown') }, 'Cancelar') : h('button', { onclick: makeBreakdown, title: 'Elenco, objetos, figurino, efeitos… por cena' }, state.breakdown ? 'Refazer decupagem' : 'Decupar com Claude'));
     if (listView.startsWith('serie:') && (!state.seriesStats || state.seriesStats.dir !== getDoc().project.dir || state.seriesStats.stale)) {
       const dir = getDoc().project.dir;
       state.seriesStats = { dir, loading: true, eps: [] };
@@ -567,7 +567,9 @@ export function createClaudePanel({ root, getView, getDoc, getSettings, onStatus
   function render() {
     const focusChat = state.tab === 'conversa' && document.activeElement === chatInput;
     if (isRomance() && state.tab === 'plano') state.tab = 'notas';
-    tabs.replaceChildren(...[['notas', 'Notas'], ['listas', 'Listas'], ...(isRomance() ? [] : [['plano', 'Plano']]), ['conversa', 'Conversa']].map(([k, l]) =>
+    if (!claudeEnabled) state.tab = 'listas'; // sem Claude, o painel mostra só as listas
+    const allTabs = claudeEnabled ? [['notas', 'Notas'], ['listas', 'Listas'], ...(isRomance() ? [] : [['plano', 'Plano']]), ['conversa', 'Conversa']] : [['listas', 'Listas']];
+    tabs.replaceChildren(...allTabs.map(([k, l]) =>
       h('button', { class: state.tab === k ? 'active' : '', onclick: () => setTab(k) }, l, state.busy[{ notas: 'notes', listas: 'breakdown', plano: 'schedule', conversa: 'chat' }[k]] || (k === 'conversa' && state.busy.edit) ? h('span', { class: 'dot' }) : null)));
     const content = state.tab === 'notas' ? renderNotes() : state.tab === 'listas' ? (isRomance() ? renderBookLists() : renderLists()) : state.tab === 'plano' ? renderSchedule() : renderChat();
     body.replaceChildren(...content.flat().filter(Boolean));

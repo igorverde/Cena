@@ -1,6 +1,6 @@
 {
   "name": "cena",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Cena — editor minimalista de roteiros e romances para Linux, com formatos abertos, nuvem e Claude",
   "type": "module",
   "main": "src/main/main.js",
@@ -15,7 +15,9 @@
     "web": "npm run build && node src/server/web.js",
     "test": "node --test test/*.test.js",
     "dist": "npm run build && electron-builder --linux AppImage deb",
-    "dist:mac": "npm run build && electron-builder --mac dir --x64 --arm64 && bash scripts/mac-dmg.sh"
+    "dist:mac": "npm run build && electron-builder --mac dir --x64 --arm64 && bash scripts/mac-dmg.sh",
+    "build:android": "node scripts/build-android.js",
+    "android:apk": "npm run build:android && npx cap sync android && cd android && ./gradlew assembleDebug"
   },
   "build": {
     "appId": "app.cena.editor",
@@ -70,6 +72,10 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.12.0",
+    "@capacitor/android": "^9.1.1",
+    "@capacitor/core": "^9.1.1",
+    "@capacitor/filesystem": "^9.0.0",
+    "@capacitor/share": "^9.0.2",
     "@fontsource/courier-prime": "^5.3.0",
     "dictionary-en": "^4.0.0",
     "dictionary-pt": "^4.0.0",
@@ -77,15 +83,18 @@
     "pdfkit": "^0.21.0"
   },
   "devDependencies": {
+    "@capacitor/cli": "^9.1.1",
     "@codemirror/autocomplete": "^6.20.4",
     "@codemirror/commands": "^6.11.1",
     "@codemirror/lint": "^6.9.8",
     "@codemirror/search": "^6.7.2",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.43.15",
+    "buffer": "^6.0.3",
     "electron": "^45.4.1",
     "electron-builder": "^26.18.0",
-    "esbuild": "^0.28.2"
+    "esbuild": "^0.28.2",
+    "path-browserify": "^1.0.1"
   },
   "bin": {
     "cena-web": "src/server/web.js"

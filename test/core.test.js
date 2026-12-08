@@ -81,6 +81,9 @@ test('ortografia pt-BR', () => {
   assert.ok(!s.correct('voce'));
   assert.equal(s.autocorrect('voce'), 'você');
   assert.equal(s.autocorrect('Nao'), 'Não');
+  assert.equal(s.autocorrect('pao'), 'pão');
+  assert.equal(s.autocorrect('mae'), 'mãe');
+  assert.equal(s.autocorrect('coracoes'), 'corações');
   assert.ok(s.suggest('cachoro').includes('cachorro'));
 });
 

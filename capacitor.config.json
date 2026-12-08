@@ -1,0 +1,11 @@
+{
+  "appId": "app.cena.editor",
+  "appName": "Cena",
+  "webDir": "dist-android",
+  "android": {
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "CapacitorHttp": { "enabled": true }
+  }
+}
