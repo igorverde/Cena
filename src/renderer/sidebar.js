@@ -87,8 +87,9 @@ export function createSidebar({ root, getProject, getCurrentPath, onOpen, onChan
     const { moved } = await call('project.reorder', { dir: p.dir, files });
     await refresh();
     // o arquivo aberto pode ter sido renomeado (número no nome)
+    const sep = p.dir.includes('\\') ? '\\' : '/'; // Windows usa \
     const curFile = cur && cur.startsWith(p.dir) ? cur.slice(p.dir.length + 1) : null;
-    if (curFile && moved[curFile]) onOpen(`${p.dir}/${moved[curFile]}`, { silent: true });
+    if (curFile && moved[curFile]) onOpen(`${p.dir}${sep}${moved[curFile]}`, { silent: true });
   }
   async function archive(e) {
     const ok = await confirmBox('Retirar episódio', `"${e.title}" sai do projeto e o arquivo vai para a pasta Arquivados (nada é apagado). Continuar?`,

@@ -1,4 +1,4 @@
-# Gera os instaladores do Cena: macOS (.dmg Intel e Apple Silicon), Linux (.deb e AppImage) e Android (.apk).
+# Gera os instaladores do Cena: macOS (.dmg Intel e Apple Silicon), Windows (.exe), Linux (.deb e AppImage) e Android (.apk).
 # Rode em Actions → "Gerar instaladores" → Run workflow, ou publicando uma tag v*.
 name: Gerar instaladores
 
@@ -49,6 +49,22 @@ jobs:
             release/*.deb
             release/*.AppImage
 
+  windows:
+    needs: testes
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Montar o instalador (sem assinatura de código)
+        env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
+        run: npm run dist:win
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Cena-Windows
+          path: release/*.exe
+
   android:
     needs: testes
     runs-on: ubuntu-latest
@@ -72,7 +88,7 @@ jobs:
 
   publicar:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [mac, linux, android]
+    needs: [mac, linux, windows, android]
     runs-on: ubuntu-latest
     permissions: { contents: write }
     steps:
@@ -84,4 +100,5 @@ jobs:
           body: |
             **macOS:** baixe o .dmg do seu Mac (apple-silicon para M1/M2/M3/M4, intel para os anteriores), arraste o Cena para Aplicativos. Na primeira vez o macOS avisa que não pôde verificar o app: clique em OK e vá em Ajustes do Sistema → Privacidade e Segurança → Abrir Mesmo Assim (ou rode no Terminal: xattr -dr com.apple.quarantine /Applications/Cena.app). Detalhes em TESTADORES.md.
             **Linux:** .deb (Ubuntu, Mint, Debian) ou AppImage (qualquer distribuição).
+            **Windows:** baixe o .exe e instale. Na primeira vez o Windows pode avisar "O Windows protegeu o computador": clique em "Mais informações" → "Executar assim mesmo".
             **Android (tablet):** instale o .apk (permita "instalar apps desconhecidos" para o navegador ou o gerenciador de arquivos). Sem o Claude; sincronize com o computador pela nuvem.

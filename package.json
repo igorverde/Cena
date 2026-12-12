@@ -1,6 +1,6 @@
 {
   "name": "cena",
-  "version": "2.1.1",
+  "version": "2.2.0",
   "description": "Cena — editor minimalista de roteiros e romances para Linux, com formatos abertos, nuvem e Claude",
   "type": "module",
   "main": "src/main/main.js",
@@ -17,7 +17,8 @@
     "dist": "npm run build && electron-builder --linux AppImage deb --publish never",
     "dist:mac": "npm run build && electron-builder --mac dir --x64 --arm64 --publish never && bash scripts/mac-dmg.sh",
     "build:android": "node scripts/build-android.js",
-    "android:apk": "npm run build:android && npx cap sync android && cd android && ./gradlew assembleDebug"
+    "android:apk": "npm run build:android && npx cap sync android && cd android && ./gradlew assembleDebug",
+    "dist:win": "npm run build && electron-builder --win nsis --x64 --publish never"
   },
   "build": {
     "appId": "app.cena.editor",
@@ -68,6 +69,34 @@
       "extendInfo": {
         "NSHumanReadableCopyright": "Cena"
       }
+    },
+    "fileAssociations": [
+      {
+        "ext": "fountain",
+        "name": "Roteiro Fountain",
+        "description": "Roteiro (Fountain)",
+        "role": "Editor"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Cena",
+      "artifactName": "Cena-${version}-windows.${ext}"
     }
   },
   "dependencies": {

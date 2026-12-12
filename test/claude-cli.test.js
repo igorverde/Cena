@@ -78,3 +78,21 @@ test('assinatura: cancelamento', async () => {
   await assert.rejects(claude.grammar({ ...cfg, cliPath: slow }, { passage: 'x' }, { signal: ac.signal, emit() {} }), (e) => e.code === 'aborted');
   assert.ok(Date.now() - t < 5000);
 });
+
+test('Windows: claude.cmd do npm é executado pelo Node, sem passar pelo cmd.exe', async () => {
+  const { launcher } = await import('../src/server/claude-cli.js');
+  const npmDir = path.join(dir, 'npm');
+  const cliDir = path.join(npmDir, 'node_modules', '@anthropic-ai', 'claude-code');
+  fs.mkdirSync(cliDir, { recursive: true });
+  const cmd = path.join(npmDir, 'claude.cmd');
+  fs.writeFileSync(cmd, '@ECHO off\r\nnode "%~dp0\\node_modules\\@anthropic-ai\\claude-code\\cli.js" %*\r\n');
+  fs.writeFileSync(path.join(cliDir, 'cli.js'), `let s=''; process.stdin.on('data',c=>s+=c); process.stdin.on('end',()=>{
+    process.stdout.write(JSON.stringify({type:'result',subtype:'success',is_error:false,result:'ok: '+process.argv.includes('--json-schema')})+'\\n'); });`);
+  const l = launcher(cmd);
+  assert.equal(l.cmd, process.execPath);
+  assert.equal(l.pre[0], path.join(cliDir, 'cli.js'));
+  assert.equal(l.env.ELECTRON_RUN_AS_NODE, '1');
+  const r = await claude.chat({ ...cfg, cliPath: cmd }, { text: 'x', history: [{ role: 'user', content: 'oi' }] }, ctx());
+  assert.equal(r.text, 'ok: false');
+  assert.deepEqual(launcher('/usr/bin/claude'), { cmd: '/usr/bin/claude', pre: [], env: {} });
+});

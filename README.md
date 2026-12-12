@@ -98,6 +98,14 @@ npm run web
 
 Abra o endereço que aparece no terminal (o link já inclui uma chave de acesso; o servidor só escuta em `127.0.0.1`).
 
+## Windows
+
+Baixe o `Cena-<versão>-windows.exe` da página Releases e execute. O instalador deixa escolher a pasta e cria atalhos na área de trabalho e no menu Iniciar; arquivos `.fountain` passam a abrir no Cena.
+
+- **Primeira vez:** o app ainda não tem assinatura de código da Microsoft, então o Windows pode mostrar "O Windows protegeu o computador". Clique em **Mais informações → Executar assim mesmo**.
+- **Roteiros** ficam em `Documentos\Roteiros`; configurações em `%USERPROFILE%\.config\cena`.
+- **Claude pela assinatura:** instale o Claude Code pelo PowerShell (`npm install -g @anthropic-ai/claude-code`, com o Node.js instalado), rode `claude` uma vez para entrar com sua conta e use **Testar o Claude** no Cena. O instalador oficial do Claude Code (`claude.exe`) também é encontrado automaticamente.
+
 ## Tablet Android
 
 O Cena também roda em tablets Android, pensado para uso com teclado físico: Tab, Enter e os atalhos funcionam como no computador.

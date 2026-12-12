@@ -7,7 +7,17 @@ import os from 'node:os';
 import path from 'node:path';
 
 const HOME = os.homedir();
-const CANDIDATES = [
+const WIN = process.platform === 'win32';
+const APPDATA = process.env.APPDATA || path.join(HOME, 'AppData', 'Roaming');
+const LOCALAPPDATA = process.env.LOCALAPPDATA || path.join(HOME, 'AppData', 'Local');
+// no Windows: claude.exe (instalador oficial) ou claude.cmd (npm install -g)
+const NAMES = WIN ? ['claude.exe', 'claude.cmd'] : ['claude'];
+const CANDIDATES = WIN ? [
+  path.join(HOME, '.local', 'bin', 'claude.exe'),
+  path.join(LOCALAPPDATA, 'Programs', 'claude', 'claude.exe'),
+  path.join(APPDATA, 'npm', 'claude.cmd'),
+  path.join(HOME, 'scoop', 'shims', 'claude.exe'),
+] : [
   path.join(HOME, '.local/bin/claude'),
   path.join(HOME, '.claude/local/claude'),
   path.join(HOME, '.npm-global/bin/claude'),
@@ -23,8 +33,7 @@ export function findClaude(custom) {
   if (custom) return fs.existsSync(custom) ? custom : null;
   for (const dir of (process.env.PATH || '').split(path.delimiter)) {
     if (!dir) continue;
-    const p = path.join(dir, 'claude');
-    if (isExec(p)) return p;
+    for (const n of NAMES) { const p = path.join(dir, n); if (isExec(p)) return p; }
   }
   for (const p of CANDIDATES) if (isExec(p)) return p;
   // nvm: ~/.nvm/versions/node/*/bin/claude
@@ -37,7 +46,26 @@ export function findClaude(custom) {
   } catch { /* sem nvm */ }
   return null;
 }
-function isExec(p) { try { fs.accessSync(p, fs.constants.X_OK); return fs.statSync(p).isFile(); } catch { return false; } }
+function isExec(p) {
+  try {
+    if (!fs.statSync(p).isFile()) return false;
+    if (!WIN) fs.accessSync(p, fs.constants.X_OK);
+    return true;
+  } catch { return false; }
+}
+
+/**
+ * Como executar o Claude Code. Um claude.cmd (instalação pelo npm no Windows) não pode ser
+ * chamado sem passar pelo cmd.exe, que estragaria os argumentos com aspas; então o script
+ * do Claude Code é executado diretamente pelo Node embutido no Cena.
+ */
+export function launcher(bin) {
+  if (/\.cmd$/i.test(bin)) {
+    const cli = path.join(path.dirname(bin), 'node_modules', '@anthropic-ai', 'claude-code', 'cli.js');
+    if (fs.existsSync(cli)) return { cmd: process.execPath, pre: [cli], env: { ELECTRON_RUN_AS_NODE: '1' } };
+  }
+  return { cmd: bin, pre: [], env: {} };
+}
 
 export class CLIError extends Error {
   constructor(message, code) { super(message); this.code = code; }
@@ -59,7 +87,7 @@ export class CLIError extends Error {
 export function runCLI({ system, prompt, schema, model, effort, onText, signal, cliPath, cwd }) {
   const bin = findClaude(cliPath);
   if (!bin) {
-    return Promise.reject(new CLIError('Claude Code não encontrado. Instale com "npm install -g @anthropic-ai/claude-code", rode "claude" uma vez no terminal para entrar com sua conta, e tente de novo.', 'no_cli'));
+    return Promise.reject(new CLIError(`Claude Code não encontrado. Instale com "npm install -g @anthropic-ai/claude-code", rode "claude" uma vez ${WIN ? 'no PowerShell' : 'no terminal'} para entrar com sua conta, e tente de novo.`, 'no_cli'));
   }
   const args = [
     '-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
@@ -73,13 +101,23 @@ export function runCLI({ system, prompt, schema, model, effort, onText, signal, 
 
   return new Promise((resolve, reject) => {
     // grupo de processos próprio, para o cancelamento encerrar também os subprocessos
-    const child = spawn(bin, args, { cwd: cwd || os.tmpdir(), env: { ...process.env, CLAUDE_CODE_ENTRYPOINT: 'cena' }, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
+    const run = launcher(bin);
+    const child = spawn(run.cmd, [...run.pre, ...args], {
+      cwd: cwd || os.tmpdir(),
+      env: { ...process.env, ...run.env, CLAUDE_CODE_ENTRYPOINT: 'cena' },
+      stdio: ['pipe', 'pipe', 'pipe'],
+      detached: !WIN, // no Windows, um grupo próprio abriria uma janela de console
+      windowsHide: true,
+    });
     let buf = '';
     let stderr = '';
     let result = null;
     let settled = false;
     const done = (fn, v) => { if (!settled) { settled = true; signal?.removeEventListener('abort', onAbort); fn(v); } };
-    const kill = () => { try { process.kill(-child.pid, 'SIGTERM'); } catch { try { child.kill('SIGTERM'); } catch { /* já saiu */ } } };
+    const kill = () => {
+      if (WIN) { try { spawn('taskkill', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true }); } catch { child.kill(); } return; }
+      try { process.kill(-child.pid, 'SIGTERM'); } catch { try { child.kill('SIGTERM'); } catch { /* já saiu */ } }
+    };
     const onAbort = () => { kill(); done(reject, new CLIError('Cancelado.', 'aborted')); };
     if (signal?.aborted) { onAbort(); return; }
     signal?.addEventListener('abort', onAbort, { once: true });

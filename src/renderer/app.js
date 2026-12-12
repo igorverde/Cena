@@ -17,6 +17,9 @@ import { undo } from '@codemirror/commands';
 import { openSearchPanel } from '@codemirror/search';
 
 const $ = (s) => document.querySelector(s);
+// caminhos podem usar / (Linux, Mac, Android) ou \ (Windows)
+const fileName = (p) => String(p).split(/[\\/]/).pop();
+const isInside = (p, dir) => p.startsWith(dir + '/') || p.startsWith(dir + '\\');
 
 const app = {
   settings: null,
@@ -332,7 +335,7 @@ async function showDrafts() {
   await flushAll();
   const drafts = await call('project.drafts', { dir: app.project.dir });
   if (!drafts.length) { toast('Ainda não há tratamentos. Use "Salvar tratamento".'); return; }
-  const curFile = app.doc.path?.split('/').pop();
+  const curFile = fileName(app.doc.path || '');
   const out = h('div', { class: 'draft-out' }, h('p', { class: 'muted' }, 'Escolha um tratamento e um arquivo.'));
   let chosen = null;
   const fileList = h('ul', {});
@@ -563,7 +566,7 @@ async function importFDX() {
   if (platform.mode === 'desktop') {
     const r = await call('dialog.open');
     if (!r) return;
-    if (r.fdx) return importFDXText(r.fdx, r.path.split('/').pop());
+    if (r.fdx) return importFDXText(r.fdx, fileName(r.path));
     return openPath(r.path);
   }
   const f = await pickFile('.fdx,.fountain,.txt');
@@ -577,7 +580,7 @@ async function importFDX() {
 
 async function importFDXFromPath(p) {
   const { text } = await call('file.readText', { path: p });
-  return importFDXText(text, p.split('/').pop());
+  return importFDXText(text, fileName(p));
 }
 
 async function importFDXText(xmlText, name) {
@@ -611,7 +614,7 @@ async function openLibrary() {
     m.close();
     const pj = await call('project.open', { dir: p.dir });
     app.project = pj;
-    const last = list.recent.find((r) => r.path.startsWith(p.dir + '/'));
+    const last = list.recent.find((r) => isInside(r.path, p.dir));
     await openPath(last ? last.path : pj.episodes[0]?.path || pj.bible);
     document.body.classList.add('sidebar-open');
   } }, h('span', {}, '▤ ', p.name), h('span', { class: 'muted small' }, timeAgo(p.mtime))));

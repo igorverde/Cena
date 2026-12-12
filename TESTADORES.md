@@ -17,6 +17,14 @@ Obrigado por testar! O Cena é um editor minimalista de roteiros e romances, com
    ```
    O mesmo comando resolve se aparecer "o Cena está danificado e não pode ser aberto".
 
+## Instalar no Windows
+
+1. Baixe o `Cena-…-windows.exe` e execute.
+2. Se aparecer **"O Windows protegeu o computador"**, clique em **Mais informações → Executar assim mesmo**. O aviso aparece porque o app ainda não tem assinatura de código da Microsoft.
+3. Siga o instalador. O Cena fica no menu Iniciar e na área de trabalho.
+
+No Windows, os atalhos são os mesmos da ajuda, com **Ctrl**.
+
 ## Usar o Claude
 
 Na primeira vez, o Cena procura o Claude Code no seu computador para usar a **sua assinatura** do Claude (Pro ou Max):
@@ -27,6 +35,8 @@ npm install -g @anthropic-ai/claude-code
 ```bash
 claude
 ```
+
+(No Windows, rode esses comandos no PowerShell, com o [Node.js](https://nodejs.org/pt/download) instalado.)
 
 Entre com sua conta (`/login`), saia com `/exit` e, no Cena, abra **Cmd+,** → Claude → **Testar o Claude**. Quem tiver uma chave da API pode escolher *Chave da API* em vez disso.
 
